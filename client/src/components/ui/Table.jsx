@@ -39,6 +39,7 @@ export function Table({
                 const tdClass = [
                   col.align === 'right' ? 'kds-table__right' : '',
                   col.mono ? 'kds-mono' : '',
+                  col.num ? 'kds-num' : '',
                   col.className || '',
                 ]
                   .filter(Boolean)

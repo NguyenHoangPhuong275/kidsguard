@@ -1,8 +1,31 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api, formatApiError } from '../../api/client.js';
+import { CHILD_STATUS_LABELS } from '../../utils/format.js';
 import { Button } from '../ui/Button.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
+import { SelectMenu } from '../ui/SelectMenu.jsx';
 import { TimezoneSelect } from '../ui/TimezoneSelect.jsx';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const SOURCE_OPTIONS = [
+  {
+    value: 'mock',
+    label: 'Dữ liệu mẫu',
+    meta: 'Hoạt động mô phỏng để trải nghiệm',
+  },
+  {
+    value: 'agent',
+    label: 'Thiết bị trẻ (sắp ra mắt)',
+    meta: 'Đồng bộ từ máy Android của trẻ',
+  },
+];
+
+const STATUS_OPTIONS = [
+  { value: 'active', label: CHILD_STATUS_LABELS.active },
+  { value: 'paused', label: CHILD_STATUS_LABELS.paused },
+  { value: 'archived', label: CHILD_STATUS_LABELS.archived },
+];
 
 const EMPTY_FORM = {
   display_name: '',
@@ -26,22 +49,31 @@ function toInitialForm(editingChild) {
 }
 
 export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
+  const formKey = open ? `open:${editingChild?.id ?? 'new'}` : 'closed';
+  const [prevKey, setPrevKey] = useState(formKey);
   const [form, setForm] = useState(() => toInitialForm(editingChild));
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
+  if (formKey !== prevKey) {
+    setPrevKey(formKey);
     if (open) {
       setForm(toInitialForm(editingChild));
       setFormError('');
     }
-  }, [open, editingChild]);
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
     const trimmedName = form.display_name.trim();
     if (!trimmedName) {
       setFormError('Tên hiển thị không được để trống.');
+      return;
+    }
+
+    const trimmedEmail = form.google_email.trim();
+    if (trimmedEmail && !EMAIL_RE.test(trimmedEmail)) {
+      setFormError('Email Google nhận diện không đúng định dạng.');
       return;
     }
 
@@ -65,7 +97,7 @@ export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
     try {
       const payload = {
         display_name: trimmedName,
-        google_email: form.google_email.trim() || null,
+        google_email: trimmedEmail || null,
         birth_year: birthYear,
         timezone: form.timezone || null,
         status: form.status,
@@ -82,7 +114,7 @@ export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
       } else {
         await api.createChild(payload);
       }
-      await onSaved?.();
+      await onSaved?.({ isEdit: Boolean(editingChild), name: trimmedName });
       setSaving(false);
       onClose();
     } catch (err) {
@@ -109,7 +141,7 @@ export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
         </>
       }
     >
-      <form id="kds-child-form" className="kds-form-grid" onSubmit={handleSubmit}>
+      <form id="kds-child-form" className="kds-form-grid" onSubmit={handleSubmit} noValidate>
         {formError && (
           <div className="kds-banner kds-banner--error kds-form-grid__full" role="alert">
             {formError}
@@ -126,7 +158,10 @@ export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
             required
             maxLength={80}
             value={form.display_name}
-            onChange={(e) => setForm({ ...form, display_name: e.target.value })}
+            onChange={(e) => {
+              setForm((prev) => ({ ...prev, display_name: e.target.value }));
+              if (formError) setFormError('');
+            }}
             placeholder="Ví dụ: Bảo An"
           />
         </div>
@@ -138,12 +173,15 @@ export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
           <input
             id="kds-child-email"
             type="email"
-            className="kds-input"
+            className="kds-input kds-mono"
             value={form.google_email}
-            onChange={(e) => setForm({ ...form, google_email: e.target.value })}
+            onChange={(e) => {
+              setForm((prev) => ({ ...prev, google_email: e.target.value }));
+              if (formError) setFormError('');
+            }}
             placeholder="tre@example.com"
           />
-          <span className="kds-field__hint">Chỉ dùng để nhận diện, không lưu mật khẩu.</span>
+          <span className="kds-field__hint">Không lưu mật khẩu.</span>
         </div>
 
         <div className="kds-field">
@@ -155,9 +193,12 @@ export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
             type="number"
             min={1990}
             max={new Date().getFullYear()}
-            className="kds-input kds-mono"
+            className="kds-input kds-num"
             value={form.birth_year}
-            onChange={(e) => setForm({ ...form, birth_year: e.target.value })}
+            onChange={(e) => {
+              setForm((prev) => ({ ...prev, birth_year: e.target.value }));
+              if (formError) setFormError('');
+            }}
             placeholder="2015"
           />
         </div>
@@ -170,7 +211,7 @@ export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
             id="kds-child-tz"
             value={form.timezone}
             emptyLabel="Theo múi giờ phụ huynh"
-            onChange={(tz) => setForm({ ...form, timezone: tz })}
+            onChange={(tz) => setForm((prev) => ({ ...prev, timezone: tz }))}
           />
         </div>
 
@@ -178,34 +219,25 @@ export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
           <label className="kds-field__label" htmlFor="kds-child-source">
             Nguồn dữ liệu mặc định
           </label>
-          <select
+          <SelectMenu
             id="kds-child-source"
-            className="kds-select"
             value={form.primary_source}
-            onChange={(e) => setForm({ ...form, primary_source: e.target.value })}
-          >
-            <option value="mock">mock (dữ liệu mẫu)</option>
-            <option value="agent">agent (Android agent - Phase 2)</option>
-          </select>
-          <span className="kds-field__hint">
-            Đổi thủ công khi sửa hồ sơ sẽ khóa nguồn để backend không tự ghi đè.
-          </span>
+            options={SOURCE_OPTIONS}
+            onChange={(val) => setForm((prev) => ({ ...prev, primary_source: val }))}
+          />
+          <span className="kds-field__hint">Đổi khi sửa sẽ khóa nguồn tự động.</span>
         </div>
 
         <div className="kds-field kds-form-grid__full">
           <label className="kds-field__label" htmlFor="kds-child-status">
             Trạng thái hồ sơ
           </label>
-          <select
+          <SelectMenu
             id="kds-child-status"
-            className="kds-select"
             value={form.status}
-            onChange={(e) => setForm({ ...form, status: e.target.value })}
-          >
-            <option value="active">Đang theo dõi (active)</option>
-            <option value="paused">Tạm dừng (paused)</option>
-            <option value="archived">Lưu trữ (archived)</option>
-          </select>
+            options={STATUS_OPTIONS}
+            onChange={(val) => setForm((prev) => ({ ...prev, status: val }))}
+          />
         </div>
       </form>
     </Dialog>

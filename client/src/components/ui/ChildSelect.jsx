@@ -1,4 +1,4 @@
-import { hasDemoLabel } from '../../utils/format.js';
+import { ChildMenu } from './ChildMenu.jsx';
 
 export function ChildSelect({
   id,
@@ -12,26 +12,18 @@ export function ChildSelect({
   disabled = false,
 }) {
   return (
-    <select
+    <ChildMenu
       id={id}
-      aria-label={ariaLabel}
-      className={`kds-select ${className}`.trim()}
+      ariaLabel={ariaLabel}
+      className={`kds-child-menu--full ${className}`.trim()}
+      childrenList={childrenList}
       value={value}
-      required={required}
+      onChange={onChange}
+      placeholder={emptyLabel}
+      emptyLabel={emptyLabel}
+      allowEmpty={!required}
+      align="left"
       disabled={disabled}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      <option value="">{emptyLabel}</option>
-      {childrenList.map((child) => {
-        const name = child.display_name || '';
-        const showDemoSuffix = Boolean(child.is_demo) && !hasDemoLabel(name);
-        return (
-          <option key={child.id} value={child.id}>
-            {name}
-            {showDemoSuffix ? ' [Demo]' : ''}
-          </option>
-        );
-      })}
-    </select>
+    />
   );
 }

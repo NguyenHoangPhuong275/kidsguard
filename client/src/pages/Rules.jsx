@@ -1,15 +1,16 @@
-import { useCallback, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, formatApiError } from '../api/client.js';
 import { RuleFormDialog } from '../components/rules/RuleFormDialog.jsx';
 import { Avatar } from '../components/ui/Avatar.jsx';
 import { Badge } from '../components/ui/Badge.jsx';
 import { Button } from '../components/ui/Button.jsx';
-import { ChildSelect } from '../components/ui/ChildSelect.jsx';
+import { ChildMenu } from '../components/ui/ChildMenu.jsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.jsx';
 import { ErrorBanner } from '../components/ui/ErrorBanner.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
 import { Switch } from '../components/ui/Switch.jsx';
+import { useToast } from '../components/ui/Toast.jsx';
 import { useAsyncData } from '../hooks/useAsyncData.js';
 import '../styles/pages/rules.css';
 import {
@@ -20,12 +21,15 @@ import {
 } from '../utils/format.js';
 
 export function Rules({ childrenList = [], onDataMutated }) {
+  const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const filterChildId = searchParams.get('childId') || '';
 
   const {
     data: rules,
+    setData: setRules,
     loading,
+    refreshing,
     error,
     setError,
     reload,
@@ -43,14 +47,27 @@ export function Rules({ childrenList = [], onDataMutated }) {
   const [createChildId, setCreateChildId] = useState('');
   const [busyRuleIds, setBusyRuleIds] = useState(() => new Set());
 
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deletingRule, setDeletingRule] = useState(null);
   const [deleteError, setDeleteError] = useState('');
   const [deleting, setDeleting] = useState(false);
 
-  const handleRuleSaved = useCallback(async () => {
-    await reload();
-    onDataMutated?.();
-  }, [reload, onDataMutated]);
+  const inFlightCountRef = useRef(0);
+  const pendingSilentReloadRef = useRef(false);
+
+  const handleRuleSaved = useCallback(
+    async (info) => {
+      await reload();
+      onDataMutated?.();
+      const ruleLabel = info?.type ? RULE_TYPE_LABELS[info.type] || '' : '';
+      if (info?.isEdit) {
+        showToast(ruleLabel ? `Đã cập nhật quy tắc ${ruleLabel}.` : 'Đã cập nhật quy tắc.', 'success');
+      } else {
+        showToast(ruleLabel ? `Đã tạo quy tắc ${ruleLabel}.` : 'Đã tạo quy tắc mới.', 'success');
+      }
+    },
+    [reload, onDataMutated, showToast]
+  );
 
   const summary = useMemo(() => {
     let enabled = 0;
@@ -96,17 +113,39 @@ export function Rules({ childrenList = [], onDataMutated }) {
   }, [rules]);
 
   async function handleToggle(rule) {
+    const prevEnabled = Boolean(rule.enabled);
+    const nextEnabled = !prevEnabled;
+    const ruleLabel = RULE_TYPE_LABELS[rule.type] || rule.type;
+
+    inFlightCountRef.current += 1;
     setError('');
+    setRules((prev) =>
+      prev.map((r) => (r.id === rule.id ? { ...r, enabled: nextEnabled } : r))
+    );
     setBusyRuleIds((prev) => {
       const next = new Set(prev);
       next.add(rule.id);
       return next;
     });
+
     try {
-      await api.updateRule(rule.id, { enabled: !rule.enabled });
-      await reload();
+      const res = await api.updateRule(rule.id, { enabled: nextEnabled });
+      const serverRule = res?.data;
+      if (serverRule && typeof serverRule === 'object') {
+        setRules((prev) =>
+          prev.map((r) => (r.id === rule.id ? { ...r, ...serverRule } : r))
+        );
+      }
+      pendingSilentReloadRef.current = true;
       onDataMutated?.();
+      showToast(
+        nextEnabled ? `Đã bật quy tắc ${ruleLabel}.` : `Đã tắt quy tắc ${ruleLabel}.`,
+        'success'
+      );
     } catch (err) {
+      setRules((prev) =>
+        prev.map((r) => (r.id === rule.id ? { ...r, enabled: prevEnabled } : r))
+      );
       setError(formatApiError(err, 'Cập nhật trạng thái quy tắc thất bại.'));
     } finally {
       setBusyRuleIds((prev) => {
@@ -115,11 +154,17 @@ export function Rules({ childrenList = [], onDataMutated }) {
         next.delete(rule.id);
         return next;
       });
+      inFlightCountRef.current = Math.max(0, inFlightCountRef.current - 1);
+      if (inFlightCountRef.current === 0 && pendingSilentReloadRef.current) {
+        pendingSilentReloadRef.current = false;
+        reload({ silent: true });
+      }
     }
   }
 
   async function handleConfirmDelete() {
     if (!deletingRule) return;
+    const ruleLabel = RULE_TYPE_LABELS[deletingRule.type] || deletingRule.type;
     setDeleting(true);
     setDeleteError('');
     try {
@@ -127,13 +172,16 @@ export function Rules({ childrenList = [], onDataMutated }) {
       await reload();
       onDataMutated?.();
       setDeleting(false);
-      setDeletingRule(null);
+      setDeleteConfirmOpen(false);
+      showToast(`Đã xóa quy tắc ${ruleLabel}.`, 'success');
     } catch (err) {
       setDeleteError(formatApiError(err, 'Xóa quy tắc thất bại.'));
     } finally {
       setDeleting(false);
     }
   }
+
+  const noChildren = childrenList.length === 0;
 
   return (
     <div className="kds-rules">
@@ -144,34 +192,41 @@ export function Rules({ childrenList = [], onDataMutated }) {
             {!loading && <Badge variant="outline">{rules.length} quy tắc</Badge>}
           </div>
           <p className="kds-page-header__subtitle">
-            Bản MVP tạo cảnh báo trong dashboard (không chặn ứng dụng/khóa thiết bị). Lịch giờ ngủ
-            và giờ học chỉ lưu tham chiếu, chưa sinh cảnh báo ở MVP.
+            Chỉ gửi cảnh báo trên KidsGuard (chưa khóa máy). Lịch ngủ/học lưu tham chiếu.
           </p>
         </div>
         <div className="kds-page-header__actions">
-          <ChildSelect
-            ariaLabel="Lọc quy tắc theo trẻ"
-            className="kds-rules__filter"
+          <ChildMenu
             childrenList={childrenList}
             value={filterChildId}
             onChange={(val) => {
-              if (val) setSearchParams({ childId: val });
-              else setSearchParams({});
+              if (val) setSearchParams({ childId: val }, { replace: true });
+              else setSearchParams({}, { replace: true });
             }}
+            allowEmpty
+            emptyLabel="Tất cả hồ sơ trẻ"
+            ariaLabel="Lọc quy tắc theo trẻ"
+            className="kds-rules__filter"
+            align="right"
           />
 
-          <Button
-            variant="primary"
-            disabled={childrenList.length === 0}
-            onClick={() => {
-              setEditingRule(null);
-              setCreateChildId(filterChildId || childrenList[0]?.id || '');
-              setModalOpen(true);
-            }}
+          <span
+            className="kds-rules__create-wrap"
+            title={noChildren ? 'Thêm ít nhất 1 hồ sơ trẻ trước khi tạo quy tắc' : undefined}
           >
-            <Icon name="plus" size={16} />
-            Tạo quy tắc
-          </Button>
+            <Button
+              variant="primary"
+              disabled={noChildren}
+              onClick={() => {
+                setEditingRule(null);
+                setCreateChildId(filterChildId || childrenList[0]?.id || '');
+                setModalOpen(true);
+              }}
+            >
+              <Icon name="plus" size={16} />
+              Tạo quy tắc
+            </Button>
+          </span>
         </div>
       </div>
 
@@ -182,41 +237,51 @@ export function Rules({ childrenList = [], onDataMutated }) {
           Đang tải danh sách quy tắc...
         </div>
       ) : rules.length === 0 ? (
-        <div className="kds-empty">
+        <div className={`kds-empty ${refreshing ? 'kds-refreshing' : ''}`.trim()}>
           <span className="kds-empty__icon" aria-hidden="true">
             <Icon name="shield-check" size={18} />
           </span>
           <p className="kds-empty__title">Chưa có quy tắc nào</p>
+          {noChildren ? (
+            <>
+              <p className="kds-field__hint">
+                Thêm ít nhất 1 hồ sơ trẻ trước khi tạo quy tắc cảnh báo.
+              </p>
+              <Link to="/children" className="kds-btn kds-btn--secondary kds-btn--compact">
+                <Icon name="users" size={14} />
+                Đi tới Hồ sơ trẻ
+              </Link>
+            </>
+          ) : (
+            <p className="kds-field__hint">Bấm Tạo quy tắc để thiết lập giới hạn hoặc cảnh báo ứng dụng.</p>
+          )}
         </div>
       ) : (
-        <>
+        <div className={`kds-rules__workspace ${refreshing ? 'kds-refreshing' : ''}`.trim()}>
           <div className="kds-rules__summary-strip" aria-label="Tóm tắt quy tắc cảnh báo">
             <span className="kds-rules__summary-item">
-              Đang bật:{' '}
+              <span className="kds-rules__summary-dot kds-rules__summary-dot--accent" aria-hidden="true" />
+              Đang bật{' '}
               <strong className="kds-rules__summary-val kds-num">
                 {summary.enabled}/{summary.total}
               </strong>
             </span>
-            <span className="kds-rules__summary-sep" aria-hidden="true">
-              ·
-            </span>
+            <span className="kds-rules__summary-sep" aria-hidden="true" />
             <span className="kds-rules__summary-item">
-              Giới hạn thời lượng:{' '}
+              <span className="kds-rules__summary-dot kds-rules__summary-dot--warn" aria-hidden="true" />
+              Giới hạn{' '}
               <strong className="kds-rules__summary-val kds-num">{summary.limits}</strong>
             </span>
-            <span className="kds-rules__summary-sep" aria-hidden="true">
-              ·
-            </span>
+            <span className="kds-rules__summary-sep" aria-hidden="true" />
             <span className="kds-rules__summary-item">
-              App cần cảnh báo:{' '}
+              <span className="kds-rules__summary-dot kds-rules__summary-dot--danger" aria-hidden="true" />
+              Cảnh báo app{' '}
               <strong className="kds-rules__summary-val kds-num">{summary.watched}</strong>
             </span>
-            <span className="kds-rules__summary-sep" aria-hidden="true">
-              ·
-            </span>
+            <span className="kds-rules__summary-sep" aria-hidden="true" />
             <span className="kds-rules__summary-item">
-              Lịch tham chiếu:{' '}
-              <strong className="kds-rules__summary-val kds-num">{summary.schedules}</strong>
+              <span className="kds-rules__summary-dot kds-rules__summary-dot--neutral" aria-hidden="true" />
+              Lịch <strong className="kds-rules__summary-val kds-num">{summary.schedules}</strong>
             </span>
           </div>
 
@@ -267,8 +332,16 @@ export function Rules({ childrenList = [], onDataMutated }) {
                   >
                     {group.items.map((row) => {
                       const tone = RULE_TYPE_TONES[row.type] || 'neutral';
+                      const ruleLabel = RULE_TYPE_LABELS[row.type] || row.type;
                       const busy = busyRuleIds.has(row.id);
                       const { target, isMonoTarget, condition } = formatRuleParts(row);
+                      const isPackageTarget =
+                        isMonoTarget && (row.type === 'app_limit' || row.type === 'app_block');
+                      const targetClass = isPackageTarget
+                        ? 'kds-mono'
+                        : isMonoTarget
+                          ? 'kds-num'
+                          : '';
 
                       return (
                         <li
@@ -278,19 +351,17 @@ export function Rules({ childrenList = [], onDataMutated }) {
                           className={`kds-rules__item kds-rules__item--${tone} ${row.enabled ? '' : 'kds-rules__item--off'}`}
                         >
                           <div className="kds-rules__col-type">
-                            <Badge tone={tone}>{RULE_TYPE_LABELS[row.type] || row.type}</Badge>
+                            <Badge tone={tone}>{ruleLabel}</Badge>
                           </div>
 
                           <div className="kds-rules__col-target">
-                            <span
-                              className={`kds-rules__target ${isMonoTarget ? 'kds-mono' : ''}`}
-                            >
+                            <span className={`kds-rules__target ${targetClass}`.trim()}>
                               {target}
                             </span>
                           </div>
 
                           <div className="kds-rules__col-cond">
-                            <span className="kds-rules__condition">{condition}</span>
+                            <span className="kds-rules__condition kds-num">{condition}</span>
                           </div>
 
                           <div className="kds-rules__col-controls">
@@ -299,7 +370,7 @@ export function Rules({ childrenList = [], onDataMutated }) {
                                 checked={Boolean(row.enabled)}
                                 disabled={busy}
                                 label={row.enabled ? 'Đang bật' : 'Đang tắt'}
-                                ariaLabel={row.enabled ? 'Tắt quy tắc' : 'Bật quy tắc'}
+                                ariaLabel={`${row.enabled ? 'Tắt' : 'Bật'} quy tắc ${ruleLabel} của ${group.childName}`}
                                 onChange={() => handleToggle(row)}
                               />
                             </div>
@@ -326,6 +397,7 @@ export function Rules({ childrenList = [], onDataMutated }) {
                                 onClick={() => {
                                   setDeleteError('');
                                   setDeletingRule(row);
+                                  setDeleteConfirmOpen(true);
                                 }}
                               >
                                 <Icon name="trash" size={15} />
@@ -341,7 +413,7 @@ export function Rules({ childrenList = [], onDataMutated }) {
               );
             })}
           </div>
-        </>
+        </div>
       )}
 
       <RuleFormDialog
@@ -354,19 +426,18 @@ export function Rules({ childrenList = [], onDataMutated }) {
       />
 
       <ConfirmDialog
-        open={Boolean(deletingRule)}
+        open={deleteConfirmOpen}
         busy={deleting}
         title="Xác nhận xóa quy tắc"
         confirmLabel="Xóa quy tắc"
         error={deleteError}
-        onClose={() => setDeletingRule(null)}
+        onClose={() => setDeleteConfirmOpen(false)}
         onConfirm={handleConfirmDelete}
       >
         <p className="kds-rules__confirm-text">
           Xóa quy tắc{' '}
           <strong>{RULE_TYPE_LABELS[deletingRule?.type] || deletingRule?.type}</strong> của{' '}
-          <strong>{deletingRule?.child_name}</strong>? Các cảnh báo đã sinh trước đó vẫn được giữ
-          nguyên.
+          <strong>{deletingRule?.child_name}</strong>? Cảnh báo đã tạo vẫn được giữ nguyên.
         </p>
       </ConfirmDialog>
     </div>

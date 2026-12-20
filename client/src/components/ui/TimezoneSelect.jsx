@@ -1,28 +1,37 @@
+import { useMemo } from 'react';
 import { getTimezoneOptions } from '../../utils/format.js';
+import { SelectMenu } from './SelectMenu.jsx';
 
 export function TimezoneSelect({
   id,
-  value,
+  value = '',
   onChange,
   emptyLabel = null,
   disabled = false,
+  ariaLabel,
+  className = '',
 }) {
-  const options = getTimezoneOptions(value);
+  const options = useMemo(() => {
+    const tzList = getTimezoneOptions(value);
+    const items = tzList.map((tz) => ({ value: tz, label: tz }));
+    if (emptyLabel !== null) {
+      return [{ value: '', label: emptyLabel }, ...items];
+    }
+    return items;
+  }, [value, emptyLabel]);
 
   return (
-    <select
+    <SelectMenu
       id={id}
-      className="kds-select"
       value={value}
+      onChange={onChange}
+      options={options}
+      placeholder={emptyLabel ?? 'Chọn múi giờ'}
+      ariaLabel={ariaLabel}
       disabled={disabled}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      {emptyLabel !== null && <option value="">{emptyLabel}</option>}
-      {options.map((tz) => (
-        <option key={tz} value={tz}>
-          {tz}
-        </option>
-      ))}
-    </select>
+      className={className}
+      align="left"
+      mono
+    />
   );
 }

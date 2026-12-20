@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import '../../styles/components/daily-heatmap.css';
 import {
   formatCompactDuration,
@@ -10,12 +10,13 @@ import {
   ISO_WEEKDAYS,
   parseDateUtcMs,
 } from '../../utils/format.js';
+import { Badge } from '../ui/Badge.jsx';
 import { Icon } from '../ui/Icon.jsx';
 
-const CELL_W = 54;
-const CELL_GAP = 6;
-const TOP_OFFSET = 22;
-const SIDE_PAD = 4;
+const CELL_W = 56;
+const CELL_GAP = 7;
+const TOP_OFFSET = 24;
+const SIDE_PAD = 6;
 const MS_PER_DAY = 86_400_000;
 
 function getHeatTier(seconds, maxSeconds, limitSeconds) {
@@ -62,6 +63,8 @@ export function DailyHeatmap({
   onSelectDate,
 }) {
   const [hoveredDate, setHoveredDate] = useState(null);
+  const [focusedDate, setFocusedDate] = useState(null);
+  const cellRefs = useRef(new Map());
 
   const model = useMemo(() => {
     if (!Array.isArray(data) || data.length === 0) return null;
@@ -98,8 +101,8 @@ export function DailyHeatmap({
     const safeMaxSeconds = Math.max(maxSeconds, 1);
     const avgSeconds = Math.round(totalSeconds / data.length);
     const { placed, weeks } = buildCalendarGrid(data);
-    const cellH = weeks <= 2 ? 54 : 38;
-    const showCellDuration = weeks <= 2;
+    const cellH = weeks <= 2 ? 62 : weeks === 3 ? 52 : 42;
+    const showCellDuration = weeks <= 3;
 
     const width = 7 * CELL_W + 6 * CELL_GAP + SIDE_PAD * 2;
     const height = TOP_OFFSET + weeks * cellH + Math.max(0, weeks - 1) * CELL_GAP + SIDE_PAD * 2;
@@ -117,6 +120,8 @@ export function DailyHeatmap({
         date: item.date,
         x,
         y,
+        col,
+        row,
         tier,
         dayNum: item.date.slice(8, 10),
         compactDur: showCellDuration ? formatCompactDuration(secs) : '',
@@ -181,127 +186,172 @@ export function DailyHeatmap({
       (Number(activeItem.foreground_seconds) || 0) > limitSeconds
   );
 
+  const rovingDate =
+    (focusedDate && itemsByDate.has(focusedDate) ? focusedDate : null) ||
+    (selectedDate && itemsByDate.has(selectedDate) ? selectedDate : null) ||
+    cells[cells.length - 1]?.date ||
+    null;
+
+  const focusCellByIndex = (targetIdx) => {
+    const clamped = Math.max(0, Math.min(cells.length - 1, targetIdx));
+    const targetDate = cells[clamped]?.date;
+    if (!targetDate) return;
+    setFocusedDate(targetDate);
+    setHoveredDate(targetDate);
+    cellRefs.current.get(targetDate)?.focus();
+  };
+
   return (
     <div className="kds-heatmap">
       <div className="kds-heatmap__meta" aria-live="polite">
         {activeItem ? (
           <div className="kds-heatmap__readout">
-            <span className="kds-heatmap__date kds-mono">{activeItem.date}</span>
+            <span className="kds-heatmap__date kds-num">{activeItem.date}</span>
             <span className="kds-heatmap__val kds-num">
               {formatDuration(activeItem.foreground_seconds)}
             </span>
-            {activeOverLimit && <span className="kds-heatmap__over-note">Vượt hạn</span>}
+            {activeOverLimit && <Badge tone="danger">Vượt hạn</Badge>}
           </div>
         ) : (
           <span className="kds-heatmap__hint">Cường độ theo tổng thời gian từng ngày (T2–CN)</span>
         )}
       </div>
 
-      <div className="kds-heatmap__frame">
-        <svg
-          className="kds-heatmap__svg"
-          viewBox={`0 0 ${width} ${height}`}
-          role="group"
-          aria-label="Biểu đồ nhiệt thời gian sử dụng theo ngày"
-        >
-          {ISO_WEEKDAYS.map((w, colIdx) => (
-            <text
-              key={w.value}
-              x={SIDE_PAD + colIdx * (CELL_W + CELL_GAP) + CELL_W / 2}
-              y={14}
-              textAnchor="middle"
-              className="kds-heatmap__dow"
-            >
-              {w.short}
-            </text>
-          ))}
-
-          {cells.map((cell) => {
-            const isSelected = selectedDate === cell.date;
-
-            return (
-              <g
-                key={cell.date}
-                tabIndex={0}
-                role="button"
-                aria-pressed={isSelected}
-                aria-label={cell.ariaLabel}
-                className="kds-heatmap__cell-group"
-                onMouseEnter={() => setHoveredDate(cell.date)}
-                onMouseLeave={() => setHoveredDate(null)}
-                onFocus={() => setHoveredDate(cell.date)}
-                onBlur={() => setHoveredDate(null)}
-                onClick={() => onSelectDate?.(cell.date)}
-                onKeyDown={(e) => {
-                  if (isActivateKey(e)) {
-                    e.preventDefault();
-                    onSelectDate?.(cell.date);
-                  }
-                }}
+      <div className="kds-heatmap__body">
+        <div className="kds-heatmap__frame">
+          <svg
+            className="kds-heatmap__svg"
+            viewBox={`0 0 ${width} ${height}`}
+            role="group"
+            aria-label="Biểu đồ nhiệt thời gian sử dụng theo ngày"
+          >
+            {ISO_WEEKDAYS.map((w, colIdx) => (
+              <text
+                key={w.value}
+                x={SIDE_PAD + colIdx * (CELL_W + CELL_GAP) + CELL_W / 2}
+                y={15}
+                textAnchor="middle"
+                className="kds-heatmap__dow"
               >
-                <rect
-                  x={cell.x - CELL_GAP / 2}
-                  y={cell.y - CELL_GAP / 2}
-                  width={CELL_W + CELL_GAP}
-                  height={cellH + CELL_GAP}
-                  fill="transparent"
-                />
-                <rect
-                  x={cell.x}
-                  y={cell.y}
-                  width={CELL_W}
-                  height={cellH}
-                  rx={6}
-                  className={`kds-heatmap__cell kds-heatmap__cell--t${cell.tier} ${isSelected ? 'kds-heatmap__cell--selected' : ''}`}
-                />
-                <text
-                  x={cell.x + CELL_W / 2}
-                  y={showCellDuration ? cell.y + 23 : cell.y + cellH / 2 + 4}
-                  textAnchor="middle"
-                  className={`kds-heatmap__day kds-heatmap__day--${cell.inkVariant}`}
+                {w.short}
+              </text>
+            ))}
+
+            {cells.map((cell, idx) => {
+              const isSelected = selectedDate === cell.date;
+
+              return (
+                <g
+                  key={cell.date}
+                  ref={(node) => {
+                    if (node) cellRefs.current.set(cell.date, node);
+                    else cellRefs.current.delete(cell.date);
+                  }}
+                  tabIndex={rovingDate === cell.date ? 0 : -1}
+                  role="button"
+                  aria-pressed={isSelected}
+                  aria-label={cell.ariaLabel}
+                  className="kds-heatmap__cell-group"
+                  onMouseEnter={() => setHoveredDate(cell.date)}
+                  onMouseLeave={() => setHoveredDate(null)}
+                  onFocus={() => {
+                    setFocusedDate(cell.date);
+                    setHoveredDate(cell.date);
+                  }}
+                  onBlur={() => setHoveredDate(null)}
+                  onClick={() => {
+                    setFocusedDate(cell.date);
+                    onSelectDate?.(cell.date);
+                  }}
+                  onKeyDown={(e) => {
+                    if (isActivateKey(e)) {
+                      e.preventDefault();
+                      onSelectDate?.(cell.date);
+                    } else if (e.key === 'ArrowRight') {
+                      e.preventDefault();
+                      focusCellByIndex(idx + 1);
+                    } else if (e.key === 'ArrowLeft') {
+                      e.preventDefault();
+                      focusCellByIndex(idx - 1);
+                    } else if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      focusCellByIndex(idx + 7);
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      focusCellByIndex(idx - 7);
+                    } else if (e.key === 'Home') {
+                      e.preventDefault();
+                      focusCellByIndex(0);
+                    } else if (e.key === 'End') {
+                      e.preventDefault();
+                      focusCellByIndex(cells.length - 1);
+                    }
+                  }}
                 >
-                  {cell.dayNum}
-                </text>
-                {showCellDuration && (
+                  <rect
+                    x={cell.x - CELL_GAP / 2}
+                    y={cell.y - CELL_GAP / 2}
+                    width={CELL_W + CELL_GAP}
+                    height={cellH + CELL_GAP}
+                    fill="transparent"
+                  />
+                  <rect
+                    x={cell.x}
+                    y={cell.y}
+                    width={CELL_W}
+                    height={cellH}
+                    rx={10}
+                    className={`kds-heatmap__cell kds-heatmap__cell--t${cell.tier} ${isSelected ? 'kds-heatmap__cell--selected' : ''}`}
+                  />
                   <text
                     x={cell.x + CELL_W / 2}
-                    y={cell.y + 39}
+                    y={showCellDuration ? cell.y + cellH * 0.44 : cell.y + cellH / 2 + 4}
                     textAnchor="middle"
-                    className={`kds-heatmap__dur kds-heatmap__dur--${cell.inkVariant}`}
+                    className={`kds-heatmap__day kds-heatmap__day--${cell.inkVariant}`}
                   >
-                    {cell.compactDur}
+                    {cell.dayNum}
                   </text>
-                )}
-                {cell.overLimit && (
-                  <circle
-                    cx={cell.x + CELL_W - 8}
-                    cy={cell.y + 8}
-                    r={3}
-                    className="kds-heatmap__over-dot"
-                  />
-                )}
-              </g>
-            );
-          })}
-        </svg>
-      </div>
+                  {showCellDuration && (
+                    <text
+                      x={cell.x + CELL_W / 2}
+                      y={cell.y + cellH * 0.72}
+                      textAnchor="middle"
+                      className={`kds-heatmap__dur kds-heatmap__dur--${cell.inkVariant}`}
+                    >
+                      {cell.compactDur}
+                    </text>
+                  )}
+                  {cell.overLimit && (
+                    <circle
+                      cx={cell.x + CELL_W - 10}
+                      cy={cell.y + 10}
+                      r={3.5}
+                      className="kds-heatmap__over-dot"
+                    />
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+        </div>
 
-      <div
-        className={`kds-heatmap__legend ${limitSeconds > 0 ? 'kds-heatmap__legend--split' : ''}`}
-        aria-hidden="true"
-      >
-        {limitSeconds > 0 && (
-          <span className="kds-heatmap__legend-key">
-            <span className="kds-heatmap__legend-dot" />
-            Vượt hạn
-          </span>
-        )}
-        <div className="kds-heatmap__legend-ramp">
-          <span>Ít</span>
-          {[0, 1, 2, 3, 4].map((t) => (
-            <span key={t} className={`kds-heatmap__swatch kds-heatmap__swatch--t${t}`} />
-          ))}
-          <span>Nhiều</span>
+        <div
+          className={`kds-heatmap__legend ${limitSeconds > 0 ? 'kds-heatmap__legend--split' : ''}`}
+          aria-hidden="true"
+        >
+          {limitSeconds > 0 && (
+            <span className="kds-heatmap__legend-key">
+              <span className="kds-heatmap__legend-dot" />
+              Vượt hạn
+            </span>
+          )}
+          <div className="kds-heatmap__legend-ramp">
+            <span>Ít</span>
+            {[0, 1, 2, 3, 4].map((t) => (
+              <span key={t} className={`kds-heatmap__swatch kds-heatmap__swatch--t${t}`} />
+            ))}
+            <span>Nhiều</span>
+          </div>
         </div>
       </div>
 
@@ -327,7 +377,7 @@ export function DailyHeatmap({
             <span className="kds-heatmap__stat-label">Cao nhất</span>
             <span className="kds-heatmap__stat-val kds-num">{formatDuration(peakSeconds)}</span>
             {peakDate && (
-              <span className="kds-heatmap__stat-sub kds-mono">{formatShortDate(peakDate)}</span>
+              <span className="kds-heatmap__stat-sub kds-num">{formatShortDate(peakDate)}</span>
             )}
           </div>
         )}

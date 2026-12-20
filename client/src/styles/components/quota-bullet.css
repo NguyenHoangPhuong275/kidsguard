@@ -1,7 +1,7 @@
 .kds-bullet {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   width: 100%;
   min-width: 0;
 }
@@ -18,7 +18,7 @@
   position: relative;
   width: 100%;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--kds-radius-pill);
   background-color: var(--kds-chart-track);
   overflow: hidden;
 }
@@ -28,37 +28,51 @@
   top: 0;
   bottom: 0;
   left: 0;
+  border-radius: var(--kds-radius-pill);
+  transform-origin: left;
+  animation: kds-bar-grow-x 460ms var(--kds-ease-out) backwards;
+  transition:
+    width 420ms var(--kds-ease-out),
+    left 420ms var(--kds-ease-out),
+    background 260ms var(--kds-ease-out);
 }
 
 .kds-bullet__fill--base {
-  background-color: var(--kds-chart-base-bar);
-  border-radius: 3px 0 0 3px;
+  background: linear-gradient(90deg, var(--kds-chart-base-bar) 0%, #4f46e5 100%);
 }
 
 .kds-bullet__fill--warn {
-  background-color: var(--kds-warn);
-  border-radius: 3px;
+  background: linear-gradient(90deg, var(--kds-warn) 0%, var(--kds-chart-limit-bar) 100%);
 }
 
 .kds-bullet__fill--muted {
-  background-color: var(--kds-ink-muted);
-  border-radius: 3px;
+  background: linear-gradient(90deg, var(--kds-surface-3) 0%, var(--kds-ink-muted) 100%);
+}
+
+.kds-bullet__fill--split-left {
+  border-radius: 9999px 2px 2px 9999px;
 }
 
 .kds-bullet__fill--excess {
-  background-color: var(--kds-chart-excess);
-  border-radius: 0 3px 3px 0;
+  background: linear-gradient(90deg, #fb7185 0%, var(--kds-chart-excess) 100%);
+  border-radius: 2px 9999px 9999px 2px;
+  animation-duration: 400ms;
+  animation-delay: 60ms;
 }
 
 .kds-bullet__notch {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: 1px;
+  bottom: 1px;
   width: 2px;
   transform: translateX(-50%);
   background-color: var(--kds-ink-primary);
-  border-radius: 1px;
+  border-radius: var(--kds-radius-pill);
   pointer-events: none;
+  opacity: 0.72;
+  transition:
+    left 420ms var(--kds-ease-out),
+    background-color var(--kds-dur-base) var(--kds-ease-out);
 }
 
 .kds-bullet__scale {
@@ -76,6 +90,7 @@
   line-height: 1.3;
   color: var(--kds-ink-tertiary);
   white-space: nowrap;
+  transition: left 420ms var(--kds-ease-out);
 }
 
 .kds-bullet__label--start {
@@ -85,4 +100,8 @@
 
 .kds-bullet__label--center {
   transform: translateX(-50%);
+}
+
+.kds-bullet__label--end {
+  transform: none;
 }

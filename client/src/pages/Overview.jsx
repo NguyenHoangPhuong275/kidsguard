@@ -1,16 +1,25 @@
+import { useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client.js';
-import { AlertItem } from '../components/alerts/AlertItem.jsx';
+import { QuotaBullet } from '../components/charts/QuotaBullet.jsx';
+import { RadialQuotaRing } from '../components/charts/RadialQuotaRing.jsx';
 import { Avatar } from '../components/ui/Avatar.jsx';
 import { Badge } from '../components/ui/Badge.jsx';
+import { Card } from '../components/ui/Card.jsx';
 import { ErrorBanner } from '../components/ui/ErrorBanner.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
-import { QuotaBullet } from '../components/ui/QuotaBullet.jsx';
 import { useAsyncData } from '../hooks/useAsyncData.js';
+import { preloadRoute } from '../routes/loaders.js';
 import '../styles/pages/overview.css';
-import { formatDuration } from '../utils/format.js';
+import {
+  ALERT_TYPE_LABELS,
+  formatDataSource,
+  formatDateTime,
+  formatDuration,
+} from '../utils/format.js';
 
-const SHARE_BAR_COLORS = ['#1d4e78', '#7c8b99', '#8a7968', '#2a6b4e'];
+const WARN_RATIO_THRESHOLD = 0.85;
+const SHARE_BAR_COLORS = ['#2563eb', '#6366f1', '#10b981', '#f59e0b'];
 
 function computeSharedScaleMax(childrenList) {
   let maxChildRatio = 0;
@@ -24,66 +33,152 @@ function computeSharedScaleMax(childrenList) {
   return maxChildRatio > 1 ? Math.ceil(maxChildRatio * 2) / 2 : 1;
 }
 
-function getGridModifier(count) {
-  if (count <= 1) return 'kds-overview__child-grid--one';
-  if (count === 2 || count === 4) return 'kds-overview__child-grid--two';
-  return 'kds-overview__child-grid--three';
+function computeCohortRing(childrenList) {
+  let usedWithLimit = 0;
+  let totalLimitSec = 0;
+  for (const child of childrenList) {
+    const limitMin = Number(child.daily_limit_minutes) || 0;
+    if (limitMin > 0) {
+      totalLimitSec += limitMin * 60;
+      usedWithLimit += Math.max(0, Number(child.today_foreground_seconds) || 0);
+    }
+  }
+  if (totalLimitSec <= 0) {
+    return { hasLimit: false, percent: 0, overLimit: false, warn: false };
+  }
+  const ratio = usedWithLimit / totalLimitSec;
+  return {
+    hasLimit: true,
+    percent: Math.round(ratio * 100),
+    overLimit: usedWithLimit > totalLimitSec,
+    warn: ratio >= WARN_RATIO_THRESHOLD && usedWithLimit <= totalLimitSec,
+  };
 }
 
-function getQuotaStatus(usedSeconds, limitMinutes) {
+function getQuotaMetrics(usedSeconds, limitMinutes) {
   const used = Math.max(0, Math.round(Number(usedSeconds) || 0));
-  const limitSec = limitMinutes ? limitMinutes * 60 : 0;
+  const limitSec = limitMinutes && limitMinutes > 0 ? limitMinutes * 60 : 0;
   if (!limitSec) {
-    return { tone: 'neutral', label: 'Chưa đặt giới hạn' };
-  }
-  const pct = Math.round((used / limitSec) * 100);
-  if (used > limitSec) {
     return {
-      tone: 'danger',
-      label: `${pct}% · +${formatDuration(used - limitSec)}`,
+      hasLimit: false,
+      percent: 0,
+      overLimit: false,
+      warn: false,
+      status: null,
     };
   }
-  if (pct >= 80) {
-    return { tone: 'warn', label: `${pct}%` };
+  const ratio = used / limitSec;
+  const percent = Math.round(ratio * 100);
+  const overLimit = used > limitSec;
+  const warn = !overLimit && ratio >= WARN_RATIO_THRESHOLD;
+
+  if (overLimit) {
+    return {
+      hasLimit: true,
+      percent,
+      overLimit: true,
+      warn: false,
+      status: { tone: 'danger', label: `Vượt +${formatDuration(used - limitSec)}` },
+    };
   }
-  return { tone: 'ok', label: `${pct}%` };
+  if (warn) {
+    return {
+      hasLimit: true,
+      percent,
+      overLimit: false,
+      warn: true,
+      status: { tone: 'warn', label: 'Gần giới hạn' },
+    };
+  }
+  return {
+    hasLimit: true,
+    percent,
+    overLimit: false,
+    warn: false,
+    status: { tone: 'ok', label: 'Trong hạn' },
+  };
 }
 
-function SummarySheet({ title, badgeTone, badgeLabel, summary, childrenList, headerAction = null }) {
+function handleSpotlightPointerMove(event) {
+  const rect = event.currentTarget.getBoundingClientRect();
+  event.currentTarget.style.setProperty('--mx', `${event.clientX - rect.left}px`);
+  event.currentTarget.style.setProperty('--my', `${event.clientY - rect.top}px`);
+}
+
+function CohortHeroCard({
+  title,
+  badgeTone = null,
+  badgeLabel = null,
+  subtitle = '',
+  summary,
+  childrenList,
+  unreadAlertsCount = 0,
+  compact = false,
+  headerAction = null,
+  className = '',
+}) {
   const totalSec = Number(summary.total_foreground_seconds) || 0;
-  const overLimit = (Number(summary.over_limit_count) || 0) > 0;
+  const overLimitCount = Number(summary.over_limit_count) || 0;
+  const cohortUnread =
+    unreadAlertsCount !== null && unreadAlertsCount !== undefined
+      ? Number(unreadAlertsCount) || 0
+      : childrenList.reduce((acc, c) => acc + (Number(c.unread_alerts_count) || 0), 0);
+  const ring = computeCohortRing(childrenList);
 
   return (
-    <section className="kds-overview__sheet">
-      <div className="kds-overview__sheet-head">
-        <div className="kds-overview__sheet-title-wrap">
+    <Card spotlight className={`kds-overview__hero-card ${compact ? 'kds-overview__hero-card--compact' : ''} ${className}`.trim()}>
+      <div className="kds-overview__hero-top">
+        <div className="kds-overview__hero-title-wrap">
           <h2 className="kds-overview__sheet-title">{title}</h2>
-          <Badge tone={badgeTone}>
-            {badgeLabel}
-          </Badge>
+          {badgeLabel && <Badge tone={badgeTone || 'neutral'}>{badgeLabel}</Badge>}
         </div>
         {headerAction}
       </div>
 
-      <div className="kds-overview__kpi-strip">
-        <div className="kds-overview__kpi-cell kds-overview__kpi-cell--primary">
-          <span className="kds-overview__kpi-label">Tổng hôm nay</span>
+      <div className="kds-overview__hero-main">
+        <div className="kds-overview__hero-figure">
+          <span className="kds-overview__hero-overline">TỔNG THỜI GIAN HÔM NAY</span>
           <strong className="kds-overview__kpi-hero kds-num">{formatDuration(totalSec)}</strong>
+          {subtitle && <p className="kds-overview__hero-sub">{subtitle}</p>}
         </div>
-        <div className="kds-overview__kpi-cell">
-          <span className="kds-overview__kpi-label">Hồ sơ</span>
-          <strong className="kds-overview__kpi-val kds-num">{summary.children_count}</strong>
+
+        <RadialQuotaRing
+          size={compact ? 64 : 76}
+          percent={ring.percent}
+          hasLimit={ring.hasLimit}
+          overLimit={ring.overLimit}
+          warn={ring.warn}
+          ariaLabel={
+            ring.hasLimit
+              ? `Mức sử dụng chung của nhóm: ${ring.percent}% giới hạn ngày`
+              : 'Nhóm chưa đặt giới hạn ngày'
+          }
+        />
+      </div>
+
+      <div className={`kds-overview__stat-tiles ${compact ? 'kds-overview__stat-tiles--three' : ''}`.trim()}>
+        <div className="kds-overview__stat-tile">
+          <span className="kds-overview__stat-label">Hồ sơ</span>
+          <strong className="kds-overview__stat-val kds-num">{summary.children_count}</strong>
         </div>
-        <div className="kds-overview__kpi-cell">
-          <span className="kds-overview__kpi-label">Lượt mở</span>
-          <strong className="kds-overview__kpi-val kds-num">{summary.total_launches}</strong>
+        <div className="kds-overview__stat-tile">
+          <span className="kds-overview__stat-label">Lượt mở</span>
+          <strong className="kds-overview__stat-val kds-num">{summary.total_launches}</strong>
         </div>
         <div
-          className={`kds-overview__kpi-cell ${overLimit ? 'kds-overview__kpi-cell--danger' : ''}`}
+          className={`kds-overview__stat-tile ${overLimitCount > 0 ? 'kds-overview__stat-tile--danger' : ''}`}
         >
-          <span className="kds-overview__kpi-label">Vượt hạn</span>
-          <strong className="kds-overview__kpi-val kds-num">{summary.over_limit_count}</strong>
+          <span className="kds-overview__stat-label">Vượt hạn</span>
+          <strong className="kds-overview__stat-val kds-num">{overLimitCount}</strong>
         </div>
+        {!compact && (
+          <div
+            className={`kds-overview__stat-tile ${cohortUnread > 0 ? 'kds-overview__stat-tile--danger' : ''}`}
+          >
+            <span className="kds-overview__stat-label">Cảnh báo</span>
+            <strong className="kds-overview__stat-val kds-num">{cohortUnread}</strong>
+          </div>
+        )}
       </div>
 
       {childrenList.length > 0 && (
@@ -121,9 +216,11 @@ function SummarySheet({ title, badgeTone, badgeLabel, summary, childrenList, hea
                     }}
                     aria-hidden="true"
                   />
-                  <span>
+                  <span className="kds-overview__share-text">
                     {c.display_name} ·{' '}
-                    <strong className="kds-num">{formatDuration(c.today_foreground_seconds)}</strong>
+                    <strong className="kds-overview__share-dur kds-num">
+                      {formatDuration(c.today_foreground_seconds)}
+                    </strong>
                   </span>
                 </span>
               );
@@ -131,124 +228,260 @@ function SummarySheet({ title, badgeTone, badgeLabel, summary, childrenList, hea
           </div>
         </div>
       )}
-    </section>
+    </Card>
   );
 }
 
-function RealOnboardingCard() {
+function RealGuidedSetupCard({ showDemoLink = true, className = '' }) {
   return (
-    <section className="kds-overview__onboarding">
-      <div className="kds-overview__onboarding-head">
-        <div className="kds-overview__sheet-title-wrap">
-          <h2 className="kds-overview__sheet-title">Hồ sơ trẻ thật</h2>
-          <Badge tone="neutral">Chưa có hồ sơ</Badge>
+    <section
+      className={`kds-card kds-card--spotlight kds-overview__setup ${className}`.trim()}
+      onPointerMove={handleSpotlightPointerMove}
+    >
+      <div className="kds-overview__setup-top">
+        <span className="kds-overview__setup-badge" aria-hidden="true">
+          <Icon name="user-plus" size={18} />
+        </span>
+        <div className="kds-overview__setup-heading">
+          <div className="kds-overview__hero-title-wrap">
+            <h2 className="kds-overview__sheet-title">Hồ sơ trẻ thật</h2>
+            <Badge tone="accent">Sẵn sàng</Badge>
+          </div>
+          <p className="kds-overview__setup-desc">
+            Theo dõi độc lập, không cộng trộn với dữ liệu mẫu.
+          </p>
         </div>
       </div>
 
-      <p className="kds-overview__onboarding-desc">
-        Chưa có hồ sơ trẻ thật nào. Thêm trẻ để theo dõi độc lập — số liệu tách biệt hoàn toàn và
-        không bao giờ cộng trộn với dữ liệu mẫu (Demo).
-      </p>
+      <div className="kds-overview__setup-points">
+        <div className="kds-overview__setup-point">
+          <Icon name="shield-check" size={15} />
+          <span>Quy tắc giới hạn ngày &amp; cảnh báo ứng dụng riêng từng trẻ</span>
+        </div>
+        <div className="kds-overview__setup-point">
+          <Icon name="smartphone" size={15} />
+          <span>Sẵn sàng đồng bộ dữ liệu thiết bị Android của gia đình</span>
+        </div>
+      </div>
 
-      <div className="kds-overview__onboarding-actions">
-        <Link to="/children" className="kds-btn kds-btn--secondary">
+      <div className="kds-overview__setup-actions">
+        <Link to="/children" className="kds-btn kds-btn--primary">
           <Icon name="plus" size={15} />
           <span>Thêm hồ sơ trẻ</span>
         </Link>
-        <Link to="/settings" className="kds-btn kds-btn--ghost">
-          Quản lý dữ liệu mẫu
-        </Link>
+        {showDemoLink && (
+          <Link to="/settings" className="kds-btn kds-btn--ghost">
+            <span>Quản lý dữ liệu mẫu</span>
+          </Link>
+        )}
       </div>
     </section>
   );
 }
 
-function ChildMonitorGrid({ childrenList }) {
+function ChildMonitorPanel({ label, count, badgeTone = 'accent', manageTo = '/children', childrenList }) {
   const sharedScaleMax = computeSharedScaleMax(childrenList);
-  const gridMod = getGridModifier(childrenList.length);
+  const preloadDetail = useCallback(() => preloadRoute('/children/:id'), []);
+  const preloadManage = useCallback(() => preloadRoute(manageTo), [manageTo]);
 
   return (
-    <div
-      className={`kds-overview__child-grid ${gridMod}`}
-      data-count={childrenList.length}
-    >
-      {childrenList.map((child) => {
-        const status = getQuotaStatus(child.today_foreground_seconds, child.daily_limit_minutes);
+    <section className="kds-card kds-card--flush kds-overview__cohort-panel" aria-label={label}>
+      <header className="kds-overview__panel-head">
+        <div className="kds-overview__panel-title-wrap">
+          <span className="kds-overview__band-label">{label}</span>
+          <Badge tone={badgeTone}>{count}</Badge>
+        </div>
+        <Link
+          to={manageTo}
+          className="kds-btn kds-btn--ghost kds-btn--compact"
+          onMouseEnter={preloadManage}
+          onFocus={preloadManage}
+        >
+          <span>Quản lý</span>
+          <Icon name="chevron-right" size={14} />
+        </Link>
+      </header>
 
-        return (
-          <article key={child.id} className="kds-overview__child-card">
-            <div className="kds-overview__child-body">
+      <div className="kds-overview__child-list" data-count={childrenList.length}>
+        {childrenList.map((child) => {
+          const quota = getQuotaMetrics(child.today_foreground_seconds, child.daily_limit_minutes);
+
+          return (
+            <article
+              key={child.id}
+              className="kds-overview__child-row"
+              onPointerMove={handleSpotlightPointerMove}
+            >
               <div className="kds-overview__child-top">
                 <div className="kds-overview__child-id">
                   <Avatar name={child.display_name} seed={child.id} size="md" />
                   <div className="kds-overview__child-meta">
-                    <Link to={`/children/${child.id}`} className="kds-overview__child-name">
+                    <Link
+                      to={`/children/${child.id}`}
+                      className="kds-overview__child-name"
+                      onMouseEnter={preloadDetail}
+                      onFocus={preloadDetail}
+                    >
                       {child.display_name}
                     </Link>
-                    <span className="kds-overview__source-tag kds-mono">
-                      {child.primary_source}
+                    {!child.is_demo && (
+                      <span className="kds-overview__source-tag">
+                        {formatDataSource(child.primary_source)}
+                      </span>
+                    )}
+                    {quota.status && (
+                      <span
+                        className={`kds-overview__status-tag kds-overview__status-tag--${quota.status.tone} kds-num`}
+                      >
+                        {quota.status.label}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="kds-overview__child-right-meta">
+                  {child.unread_alerts_count > 0 && (
+                    <Badge tone="danger">{child.unread_alerts_count} chưa đọc</Badge>
+                  )}
+                  <Link
+                    to={`/children/${child.id}`}
+                    className="kds-overview__detail-link"
+                    onMouseEnter={preloadDetail}
+                    onFocus={preloadDetail}
+                  >
+                    <span>Chi tiết</span>
+                    <Icon name="arrow-right" size={14} />
+                  </Link>
+                </div>
+              </div>
+
+              <div className="kds-overview__child-main">
+                <div className="kds-overview__child-metric-row">
+                  <RadialQuotaRing
+                    size={54}
+                    percent={quota.percent}
+                    hasLimit={quota.hasLimit}
+                    overLimit={quota.overLimit}
+                    warn={quota.warn}
+                  />
+                  <div className="kds-overview__child-metric-copy">
+                    <span className="kds-overview__child-time kds-num">
+                      {formatDuration(child.today_foreground_seconds)}
+                    </span>
+                    <span className="kds-overview__app-chip">
+                      {child.top_app ? (
+                        <>
+                          <strong>{child.top_app.app_name}</strong>
+                          <span className="kds-overview__chip-sep" aria-hidden="true" />
+                          <span className="kds-num">
+                            {formatDuration(child.top_app.foreground_seconds)}
+                          </span>
+                          <span className="kds-overview__chip-sep" aria-hidden="true" />
+                          <span className="kds-num">{child.today_launches} lượt mở</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Chưa có ứng dụng</span>
+                          <span className="kds-overview__chip-sep" aria-hidden="true" />
+                          <span className="kds-num">{child.today_launches} lượt mở</span>
+                        </>
+                      )}
                     </span>
                   </div>
                 </div>
 
-                {child.unread_alerts_count > 0 && (
-                  <Badge tone="danger">
-                    {child.unread_alerts_count} mới
-                  </Badge>
-                )}
-              </div>
-
-              <div className="kds-overview__child-telemetry">
-                <div className="kds-overview__child-metric-row">
-                  <span className="kds-overview__child-time kds-num">
-                    {formatDuration(child.today_foreground_seconds)}
-                  </span>
-                  <span
-                    className={`kds-overview__status-tag kds-overview__status-tag--${status.tone} kds-num`}
-                  >
-                    {status.label}
-                  </span>
+                <div className="kds-overview__child-bullet">
+                  <QuotaBullet
+                    usedSeconds={child.today_foreground_seconds}
+                    limitMinutes={child.daily_limit_minutes}
+                    scaleMaxRatio={sharedScaleMax}
+                  />
                 </div>
-
-                <QuotaBullet
-                  usedSeconds={child.today_foreground_seconds}
-                  limitMinutes={child.daily_limit_minutes}
-                  scaleMaxRatio={sharedScaleMax}
-                />
               </div>
-            </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
-            <div className="kds-overview__child-foot">
-              <span className="kds-overview__child-app-summary">
-                {child.top_app ? (
-                  <>
-                    Top app: <strong>{child.top_app.app_name}</strong> (
-                    <span className="kds-num">
-                      {formatDuration(child.top_app.foreground_seconds)}
+function LiveAlertsFeedCard({ alerts = [], unreadCount = 0, timeZone }) {
+  const preloadAlerts = useCallback(() => preloadRoute('/alerts'), []);
+
+  return (
+    <Card
+      className="kds-card--flush kds-overview__alerts-card"
+      icon={<Icon name="bell" size={16} />}
+      title="Cảnh báo gần đây"
+      subtitle={
+        unreadCount > 0
+          ? `${unreadCount} cảnh báo cần phụ huynh xem`
+          : 'Tự ghi nhận khi trẻ vượt quy tắc đang bật'
+      }
+      actions={
+        <Link
+          to="/alerts"
+          className="kds-btn kds-btn--ghost kds-btn--compact"
+          onMouseEnter={preloadAlerts}
+          onFocus={preloadAlerts}
+        >
+          <span>Xem tất cả</span>
+          <Icon name="chevron-right" size={14} />
+        </Link>
+      }
+    >
+      {alerts.length === 0 ? (
+        <div className="kds-overview__alerts-empty">
+          <span className="kds-overview__alerts-ok-icon" aria-hidden="true">
+            <Icon name="check-circle" size={18} />
+          </span>
+          <div>
+            <p className="kds-empty__title">Chưa có cảnh báo nào</p>
+            <p className="kds-field__hint">Tất cả hồ sơ hiện nằm trong ngưỡng an toàn.</p>
+          </div>
+        </div>
+      ) : (
+        <ul className="kds-overview__timeline">
+          {alerts.map((alert) => {
+            const severityTone =
+              alert.severity === 'critical'
+                ? 'danger'
+                : alert.severity === 'warning'
+                  ? 'warn'
+                  : 'accent';
+
+            return (
+              <li
+                key={alert.id}
+                className={`kds-overview__tl-item ${alert.is_read ? '' : 'kds-overview__tl-item--unread'}`.trim()}
+              >
+                <span
+                  className={`kds-overview__tl-dot kds-overview__tl-dot--${severityTone}`}
+                  aria-hidden="true"
+                />
+                <div className="kds-overview__tl-body">
+                  <div className="kds-overview__tl-head">
+                    <Badge tone={severityTone} className="kds-overview__tl-badge">
+                      {ALERT_TYPE_LABELS[alert.type] || alert.type}
+                    </Badge>
+                    <span className="kds-overview__tl-time kds-num">
+                      {formatDateTime(alert.created_at, timeZone)}
                     </span>
-                    ) · <span className="kds-num">{child.today_launches}</span> lượt mở
-                  </>
-                ) : (
-                  <>
-                    Chưa có app · <span className="kds-num">{child.today_launches}</span> lượt mở
-                  </>
-                )}
-              </span>
-
-              <Link to={`/children/${child.id}`} className="kds-overview__detail-link">
-                <span>Chi tiết</span>
-                <Icon name="chevron-right" size={14} />
-              </Link>
-            </div>
-          </article>
-        );
-      })}
-    </div>
+                  </div>
+                  <p className="kds-overview__tl-msg">{alert.message}</p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
   );
 }
 
 export function Overview({ onUnreadCountChange }) {
-  const { data, loading, error, reload } = useAsyncData(
+  const { data, loading, refreshing, error, reload } = useAsyncData(
     async (signal) => {
       const res = await api.getOverview({ signal });
       if (!signal.aborted) {
@@ -268,7 +501,7 @@ export function Overview({ onUnreadCountChange }) {
     );
   }
 
-  if (error || !data) {
+  if (!data) {
     return (
       <ErrorBanner
         message={error || 'Không tải được dữ liệu tổng quan.'}
@@ -279,64 +512,58 @@ export function Overview({ onUnreadCountChange }) {
 
   const hasReal = data.real_children.length > 0;
   const hasDemo = data.demo_children.length > 0;
-  const summaryBandMod =
-    hasReal && hasDemo
-      ? 'kds-overview__band-summary--equal'
-      : !hasReal && hasDemo
-        ? 'kds-overview__band-summary--demo-focus'
-        : 'kds-overview__band-summary--single';
+  const hasAnyChild = hasReal || hasDemo;
 
   return (
-    <div className="kds-overview">
-      {/* Page Intro Row */}
+    <div className={`kds-overview ${refreshing ? 'kds-refreshing' : ''}`.trim()}>
+      <ErrorBanner message={error} onRetry={reload} />
+
+      {/* Page Intro Row — compact, zero duplicate Topbar chips */}
       <div className="kds-overview__intro">
         <div className="kds-overview__intro-copy">
           <h1 className="kds-page-header__title">Tổng quan hôm nay</h1>
-          <p className="kds-overview__meta">
-            <span className="kds-mono">{data.date}</span>
-            <span aria-hidden="true">·</span>
+          <p className="kds-page-header__subtitle kds-overview__intro-meta">
+            <span className="kds-num">{data.date}</span>
+            <span className="kds-overview__chip-sep" aria-hidden="true" />
             <span className="kds-mono">{data.timezone}</span>
-            <span aria-hidden="true">·</span>
-            <span>
-              {data.unread_alerts_count > 0
-                ? `${data.unread_alerts_count} cảnh báo chưa đọc`
-                : 'Không có cảnh báo chưa đọc'}
-            </span>
           </p>
         </div>
 
         <div className="kds-overview__intro-actions">
           <Link to="/children" className="kds-btn kds-btn--primary">
             <Icon name="plus" size={16} />
-            <span>Quản lý hồ sơ trẻ</span>
+            <span>Hồ sơ trẻ</span>
           </Link>
           <Link to="/rules" className="kds-btn">
             <Icon name="shield-check" size={16} />
-            <span>Quy tắc cảnh báo</span>
+            <span>Quy tắc</span>
           </Link>
         </div>
       </div>
 
-      {/* Band 1: Equal-Height Real vs Demo Hairline KPI Summary Row */}
-      <div className={`kds-overview__band-summary ${summaryBandMod}`}>
+      {/* Row 1: 12-Col Asymmetric Bento (7fr / 5fr) */}
+      <div className="kds-overview__bento-row">
         {hasReal && hasDemo && (
           <>
-            <SummarySheet
+            <CohortHeroCard
+              className="kds-overview__span-7"
               title="Hồ sơ trẻ thật"
               badgeTone="ok"
-              badgeLabel="Tách riêng Demo"
+              badgeLabel="Độc lập"
+              subtitle="Số liệu theo dõi thực tế của gia đình"
               summary={data.real_summary}
               childrenList={data.real_children}
             />
-            <SummarySheet
+            <CohortHeroCard
+              className="kds-overview__span-5"
+              compact
               title="Dữ liệu mẫu (Demo)"
-              badgeTone="accent"
-              badgeLabel="Demo"
+              subtitle="Tách riêng hoàn toàn để trải nghiệm nhanh"
               summary={data.demo_summary}
               childrenList={data.demo_children}
               headerAction={
                 <Link to="/settings" className="kds-overview__quiet-link">
-                  Quản lý
+                  Quản lý dữ liệu mẫu
                 </Link>
               }
             />
@@ -345,99 +572,72 @@ export function Overview({ onUnreadCountChange }) {
 
         {!hasReal && hasDemo && (
           <>
-            <SummarySheet
+            <CohortHeroCard
+              className="kds-overview__span-7"
               title="Dữ liệu mẫu (Demo)"
-              badgeTone="accent"
-              badgeLabel="Demo"
+              subtitle="Tách riêng hoàn toàn để phụ huynh xem thử quy trình theo dõi"
               summary={data.demo_summary}
               childrenList={data.demo_children}
+              unreadAlertsCount={data.unread_alerts_count}
             />
-            <RealOnboardingCard />
+            <RealGuidedSetupCard className="kds-overview__span-5" showDemoLink />
           </>
         )}
 
         {hasReal && !hasDemo && (
-          <SummarySheet
+          <CohortHeroCard
+            className="kds-overview__span-12"
             title="Hồ sơ trẻ thật"
             badgeTone="ok"
-            badgeLabel="Tách riêng Demo"
+            badgeLabel="Độc lập"
+            subtitle="Số liệu theo dõi thực tế của gia đình"
             summary={data.real_summary}
             childrenList={data.real_children}
+            unreadAlertsCount={data.unread_alerts_count}
           />
         )}
 
-        {!hasReal && !hasDemo && <RealOnboardingCard />}
+        {!hasReal && !hasDemo && (
+          <RealGuidedSetupCard className="kds-overview__span-12" showDemoLink={false} />
+        )}
       </div>
 
-      {/* Band 2: Adaptive Zero-Orphan Child Monitor Section(s) */}
-      {hasReal && (
-        <section className="kds-overview__band-children" aria-label="Hồ sơ trẻ thật đang theo dõi">
-          <div className="kds-section-head">
-            <div className="kds-section-head__left">
-              <span className="kds-overview__band-label">ĐANG THEO DÕI · HỒ SƠ THẬT</span>
-              <Badge tone="ok">
-                {data.real_children.length}
-              </Badge>
-            </div>
-          </div>
-          <ChildMonitorGrid childrenList={data.real_children} />
-        </section>
-      )}
+      {/* Row 2: Unified Profiles Panel (span 7) + Live Alerts Panel (span 5) aligned to same baseline */}
+      <div className="kds-overview__bento-row kds-overview__bento-row--main">
+        {hasAnyChild && (
+          <div className="kds-overview__span-7 kds-overview__profiles-col">
+            {hasReal && (
+              <ChildMonitorPanel
+                label="HỒ SƠ TRẺ THẬT"
+                count={data.real_children.length}
+                badgeTone="ok"
+                manageTo="/children"
+                childrenList={data.real_children}
+              />
+            )}
 
-      {hasDemo && (
-        <section className="kds-overview__band-children" aria-label="Hồ sơ mẫu Demo">
-          <div className="kds-section-head">
-            <div className="kds-section-head__left">
-              <span className="kds-overview__band-label">HỒ SƠ MẪU (DEMO)</span>
-              <Badge tone="accent">
-                {data.demo_children.length}
-              </Badge>
-            </div>
-            <Link to="/settings" className="kds-btn kds-btn--ghost kds-btn--compact">
-              Quản lý dữ liệu mẫu
-            </Link>
-          </div>
-          <ChildMonitorGrid childrenList={data.demo_children} />
-        </section>
-      )}
-
-      {/* Band 3: Full-Width Recent Alerts Ledger */}
-      <section className="kds-overview__ledger" aria-label="Cảnh báo gần đây">
-        <div className="kds-overview__ledger-head">
-          <div className="kds-overview__ledger-title-wrap">
-            <Icon name="bell" size={16} className="kds-overview__ledger-icon" />
-            <h2 className="kds-overview__ledger-title">Cảnh báo gần đây</h2>
-            {data.unread_alerts_count > 0 ? (
-              <Badge tone="danger">{data.unread_alerts_count} chưa đọc</Badge>
-            ) : (
-              <Badge tone="neutral">{data.recent_alerts.length}</Badge>
+            {hasDemo && (
+              <ChildMonitorPanel
+                label="HỒ SƠ MẪU (DEMO)"
+                count={data.demo_children.length}
+                badgeTone="accent"
+                manageTo="/settings"
+                childrenList={data.demo_children}
+              />
             )}
           </div>
-          <Link to="/alerts" className="kds-btn kds-btn--ghost kds-btn--compact">
-            Xem tất cả
-          </Link>
-        </div>
-
-        {data.recent_alerts.length === 0 ? (
-          <div className="kds-overview__ledger-empty">
-            <span className="kds-empty__icon" aria-hidden="true">
-              <Icon name="check-circle" size={18} />
-            </span>
-            <div>
-              <p className="kds-empty__title">Chưa có cảnh báo nào</p>
-              <p className="kds-field__hint">
-                Cảnh báo sẽ tự ghi nhận khi trẻ vượt quy tắc đang bật.
-              </p>
-            </div>
-          </div>
-        ) : (
-          <ul className="kds-overview__alerts">
-            {data.recent_alerts.map((alert) => (
-              <AlertItem key={alert.id} alert={alert} timeZone={data.timezone} />
-            ))}
-          </ul>
         )}
-      </section>
+
+        <div
+          className={`${hasAnyChild ? 'kds-overview__span-5' : 'kds-overview__span-12'} kds-overview__alerts-col`}
+        >
+          <LiveAlertsFeedCard
+            alerts={data.recent_alerts}
+            unreadCount={data.unread_alerts_count}
+            timeZone={data.timezone}
+          />
+        </div>
+      </div>
     </div>
   );
 }

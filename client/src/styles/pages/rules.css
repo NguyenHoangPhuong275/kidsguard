@@ -11,54 +11,95 @@
 
 .kds-rules__filter {
   width: auto;
-  min-width: 195px;
+  min-width: 200px;
+}
+
+.kds-rules__create-wrap {
+  display: inline-flex;
 }
 
 .kds-rules__error {
   margin-bottom: var(--kds-space-4);
 }
 
-/* Compact Policy Summary Strip */
+/* Unified Rules Workspace Card: Summary Bar + Child Groups in 1 cohesive sheet */
+.kds-rules__workspace {
+  background-color: var(--kds-surface);
+  border: 1px solid var(--kds-border);
+  border-radius: var(--kds-radius-lg);
+  box-shadow: var(--kds-shadow-card);
+  overflow: hidden;
+  min-width: 0;
+  animation: kds-band-rise var(--kds-dur-smooth) var(--kds-ease-out) 30ms backwards;
+}
+
 .kds-rules__summary-strip {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
+  gap: 8px 16px;
   padding: 12px 20px;
-  margin-bottom: var(--kds-space-5);
-  background-color: var(--kds-surface-1);
-  border: 1px solid var(--kds-border-default);
-  border-radius: 10px;
+  background-color: var(--kds-surface);
+  border-bottom: 1px solid var(--kds-border);
   font-size: 13px;
-  color: var(--kds-ink-secondary);
+  color: var(--kds-ink-2);
 }
 
 .kds-rules__summary-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   white-space: nowrap;
+}
+
+.kds-rules__summary-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--kds-radius-pill);
+  flex-shrink: 0;
+}
+
+.kds-rules__summary-dot--accent {
+  background-color: var(--kds-accent);
+}
+
+.kds-rules__summary-dot--warn {
+  background-color: var(--kds-warn);
+}
+
+.kds-rules__summary-dot--danger {
+  background-color: var(--kds-danger);
+}
+
+.kds-rules__summary-dot--neutral {
+  background-color: var(--kds-ink-muted);
 }
 
 .kds-rules__summary-val {
   font-weight: 600;
-  color: var(--kds-ink-primary);
+  color: var(--kds-ink);
 }
 
 .kds-rules__summary-sep {
-  color: var(--kds-ink-muted);
+  width: 1px;
+  height: 14px;
+  background-color: var(--kds-border);
+  flex-shrink: 0;
 }
 
-/* Child-Grouped Editorial Policy Sheets */
+/* Child-Grouped Policy Sections docked inside unified workspace */
 .kds-rules__groups {
   display: flex;
   flex-direction: column;
-  gap: var(--kds-space-5);
 }
 
 .kds-rules__group {
-  background-color: var(--kds-surface-1);
-  border: 1px solid var(--kds-border-default);
-  border-radius: 12px;
-  overflow: hidden;
+  border-bottom: 1px solid var(--kds-border);
   min-width: 0;
+}
+
+.kds-rules__group:last-child {
+  border-bottom: 0;
 }
 
 .kds-rules__group-head {
@@ -67,9 +108,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 20px;
+  padding: 11px 20px;
   background-color: var(--kds-subtle-band);
-  border-bottom: 1px solid var(--kds-border-default);
+  border-bottom: 1px solid var(--kds-border-subtle);
 }
 
 .kds-rules__group-child {
@@ -83,7 +124,7 @@
 .kds-rules__group-name {
   font-size: 14px;
   font-weight: 600;
-  color: var(--kds-ink-primary);
+  color: var(--kds-ink);
 }
 
 .kds-rules__group-meta {
@@ -95,7 +136,7 @@
 .kds-rules__group-count {
   font-size: 12px;
   font-weight: 500;
-  color: var(--kds-ink-tertiary);
+  color: var(--kds-ink-3);
 }
 
 /* 1-Row Policy Items */
@@ -108,18 +149,21 @@
 .kds-rules__item {
   position: relative;
   display: grid;
-  grid-template-columns: 184px minmax(180px, 1.1fr) minmax(210px, 1.5fr) auto;
+  grid-template-columns: 176px minmax(0, 1.1fr) minmax(0, 1.35fr) auto;
   align-items: center;
   gap: 16px;
-  padding: 12px 20px;
+  padding: 13px 20px 13px 22px;
   border-bottom: 1px solid var(--kds-border-subtle);
-  background-color: var(--kds-surface-1);
-  transition: background-color 140ms ease, opacity 140ms ease;
+  background-color: var(--kds-surface);
+  transition:
+    background-color var(--kds-dur-fast) var(--kds-ease-out),
+    opacity var(--kds-dur-base) var(--kds-ease-out);
   min-width: 0;
 }
 
 .kds-rules__item:last-child {
   border-bottom: none;
+  border-radius: 0 0 var(--kds-radius-lg) var(--kds-radius-lg);
 }
 
 .kds-rules__item:hover {
@@ -129,12 +173,13 @@
 .kds-rules__item::before {
   content: '';
   position: absolute;
-  left: 0;
-  top: 10px;
-  bottom: 10px;
+  left: 6px;
+  top: 12px;
+  bottom: 12px;
   width: 3px;
-  border-radius: 0 2px 2px 0;
+  border-radius: var(--kds-radius-pill);
   background-color: var(--kds-ink-muted);
+  transition: opacity var(--kds-dur-base) var(--kds-ease-out);
 }
 
 .kds-rules__item--warn::before {
@@ -146,7 +191,7 @@
 }
 
 .kds-rules__item--off {
-  opacity: 0.68;
+  opacity: 0.62;
 }
 
 .kds-rules__col-type {
@@ -165,7 +210,7 @@
   font-size: 13px;
   font-weight: 500;
   line-height: 1.45;
-  color: var(--kds-ink-primary);
+  color: var(--kds-ink);
   overflow-wrap: anywhere;
 }
 
@@ -173,7 +218,7 @@
   display: block;
   font-size: 13px;
   line-height: 1.45;
-  color: var(--kds-ink-secondary);
+  color: var(--kds-ink-2);
   overflow-wrap: anywhere;
 }
 
@@ -183,6 +228,7 @@
   justify-content: flex-end;
   gap: 8px;
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .kds-rules__switch-wrap {
@@ -193,7 +239,7 @@
 .kds-rules__divider {
   width: 1px;
   height: 18px;
-  background-color: var(--kds-border-default);
+  background-color: var(--kds-border);
   flex-shrink: 0;
 }
 
@@ -211,29 +257,48 @@
 }
 
 .kds-rules__day-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 44px;
-  min-height: var(--kds-control-height);
-  padding: 0 10px;
-  border-radius: var(--kds-radius-md);
-  border: 1px solid var(--kds-border-default);
-  background-color: var(--kds-surface-1);
-  color: var(--kds-ink-secondary);
-  font-family: var(--kds-font-mono);
+  height: var(--kds-control-height);
+  padding: 0 11px;
+  border-radius: var(--kds-radius-sm);
+  border: 1px solid var(--kds-control-border);
+  background-color: var(--kds-surface);
+  color: var(--kds-ink-2);
   font-size: 12px;
+  font-weight: 500;
+  box-shadow: var(--kds-shadow-control);
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition:
+    background-color var(--kds-dur-fast) var(--kds-ease-out),
+    border-color var(--kds-dur-fast) var(--kds-ease-out),
+    color var(--kds-dur-fast) var(--kds-ease-out),
+    box-shadow var(--kds-dur-fast) var(--kds-ease-out),
+    transform var(--kds-dur-base) var(--kds-ease-spring);
 }
 
 .kds-rules__day-btn:hover {
-  border-color: var(--kds-border-strong);
-  color: var(--kds-ink-primary);
+  border-color: var(--kds-control-border-hover);
+  color: var(--kds-ink);
 }
 
 .kds-rules__day-btn--active {
-  background-color: var(--kds-accent);
-  border-color: var(--kds-accent);
+  background: var(--kds-accent-grad);
+  border-color: transparent;
   color: var(--kds-accent-ink);
-  font-weight: 600;
+  font-weight: 500;
+  box-shadow: 0 2px 8px var(--kds-accent-glow);
+}
+
+.kds-rules__day-btn--active:hover {
+  border-color: transparent;
+  color: var(--kds-accent-ink);
+}
+
+.kds-rules__day-btn:active {
+  transform: scale(0.985);
 }
 
 .kds-rules__checkbox {
@@ -242,30 +307,22 @@
   gap: var(--kds-space-2);
   min-height: var(--kds-control-height);
   cursor: pointer;
-  color: var(--kds-ink-secondary);
+  color: var(--kds-ink-2);
   font-size: 13px;
 }
 
 .kds-rules__confirm-text {
   font-size: 13px;
-  color: var(--kds-ink-secondary);
+  color: var(--kds-ink-2);
   line-height: 1.6;
 }
 
 .kds-rules__confirm-text strong {
-  color: var(--kds-ink-primary);
+  color: var(--kds-ink);
 }
 
-@media (max-width: 1079px) and (min-width: 920px) {
-  .kds-rules__item {
-    grid-template-columns: 172px minmax(0, 1.1fr) minmax(0, 1.4fr) auto;
-    gap: 12px;
-    padding: 12px 16px;
-  }
-}
-
-/* Mobile <= 919px: Clean 3-line stack */
-@media (max-width: 919px) {
+/* Tablet & Compact Laptop <= 1120px: Clean multi-line Bento rows */
+@media (max-width: 1120px) {
   .kds-rules__group-head {
     padding: 12px 16px;
   }
@@ -278,7 +335,7 @@
       'cond cond'
       'actions actions';
     gap: 6px 12px;
-    padding: 14px 16px;
+    padding: 14px 16px 14px 20px;
   }
 
   .kds-rules__col-type {
@@ -319,7 +376,7 @@
 @media (max-width: 600px) {
   .kds-rules__summary-strip {
     padding: 12px 14px;
-    gap: 6px 10px;
+    gap: 8px 12px;
   }
 
   .kds-rules__summary-sep {

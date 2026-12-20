@@ -1,13 +1,30 @@
 .kds-switcher {
-  min-width: 200px;
-  max-width: 240px;
+  min-width: 176px;
+  max-width: 224px;
   flex-shrink: 0;
+}
+
+.kds-switcher__menu {
+  width: 100%;
+}
+
+@media (max-width: 1200px) {
+  .kds-switcher {
+    min-width: 156px;
+    max-width: 196px;
+  }
 }
 
 @media (max-width: 1040px) {
   .kds-switcher {
     min-width: 0;
-    max-width: none;
+    max-width: 268px;
     flex: 1;
+  }
+}
+
+@media (max-width: 480px) {
+  .kds-switcher {
+    max-width: none;
   }
 }

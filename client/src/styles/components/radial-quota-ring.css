@@ -1,0 +1,79 @@
+.kds-ring {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.kds-ring__svg {
+  display: block;
+  overflow: visible;
+}
+
+.kds-ring__track {
+  stroke: var(--kds-chart-track);
+}
+
+.kds-ring--muted .kds-ring__track {
+  stroke: var(--kds-surface-2);
+}
+
+@keyframes kds-ring-draw {
+  from {
+    stroke-dashoffset: var(--ring-circ);
+  }
+  to {
+    stroke-dashoffset: var(--ring-offset);
+  }
+}
+
+.kds-ring__arc {
+  animation: kds-ring-draw 520ms var(--kds-ease-out) backwards;
+  transition: stroke-dashoffset 520ms var(--kds-ease-out);
+}
+
+.kds-ring__value {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--kds-ink-primary);
+  pointer-events: none;
+  user-select: none;
+}
+
+.kds-ring--sm .kds-ring__value {
+  font-size: 12px;
+}
+
+.kds-ring--md .kds-ring__value {
+  font-size: 13px;
+}
+
+.kds-ring--lg .kds-ring__value {
+  font-size: 15px;
+}
+
+.kds-ring--xl .kds-ring__value {
+  font-size: 18px;
+}
+
+.kds-ring .kds-ring__value--compact {
+  font-size: 11px;
+}
+
+.kds-ring--danger .kds-ring__value {
+  color: var(--kds-danger-text);
+}
+
+.kds-ring--warn .kds-ring__value {
+  color: var(--kds-warn-text);
+}
+
+.kds-ring--muted .kds-ring__value {
+  color: var(--kds-ink-tertiary);
+}

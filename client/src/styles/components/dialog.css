@@ -1,12 +1,60 @@
+@keyframes kds-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes kds-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes kds-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes kds-dialog-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+}
+
 .kds-dialog__backdrop {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: var(--kds-z-dialog);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: var(--kds-space-4);
-  background-color: rgba(28, 27, 24, 0.48);
+  background-color: rgba(15, 23, 42, 0.24);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  animation: kds-backdrop-in 160ms var(--kds-ease-out) both;
+}
+
+.kds-dialog__backdrop--closing {
+  pointer-events: none;
+  animation: kds-backdrop-out 140ms var(--kds-ease-in-out) forwards;
 }
 
 .kds-dialog {
@@ -15,11 +63,21 @@
   max-height: 90vh;
   display: flex;
   flex-direction: column;
-  border-radius: var(--kds-radius-card);
-  border: 1px solid var(--kds-border-default);
-  background-color: var(--kds-surface-1);
+  border-radius: var(--kds-radius-xl);
+  border: 1px solid var(--kds-border-strong);
+  background-color: var(--kds-surface);
   box-shadow: var(--kds-shadow-modal);
   overflow: hidden;
+  animation: kds-dialog-in 180ms var(--kds-ease-out) both;
+}
+
+.kds-dialog--closing {
+  animation: kds-dialog-out 140ms var(--kds-ease-in-out) forwards;
+}
+
+.kds-dialog:focus,
+.kds-dialog:focus-visible {
+  outline: none;
 }
 
 .kds-dialog--sm {
@@ -35,21 +93,21 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--kds-space-3);
-  padding: var(--kds-space-3) var(--kds-space-4) var(--kds-space-3) var(--kds-space-5);
+  padding: var(--kds-space-4) var(--kds-space-4) var(--kds-space-4) var(--kds-space-6);
   border-bottom: 1px solid var(--kds-border-subtle);
 }
 
 .kds-dialog__title {
   font-size: 16px;
   font-weight: 600;
-  letter-spacing: -0.015em;
-  color: var(--kds-ink-primary);
+  letter-spacing: -0.02em;
+  color: var(--kds-ink);
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .kds-dialog__body {
-  padding: var(--kds-space-5);
+  padding: var(--kds-space-5) var(--kds-space-6);
   overflow-y: auto;
   min-width: 0;
 }
@@ -59,7 +117,7 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--kds-space-2);
-  padding: var(--kds-space-4) var(--kds-space-5);
+  padding: var(--kds-space-4) var(--kds-space-6);
   border-top: 1px solid var(--kds-border-subtle);
   background-color: var(--kds-subtle-band);
 }

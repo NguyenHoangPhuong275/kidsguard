@@ -110,12 +110,45 @@ export function roundedTopRectPath(x, y, width, height, radius) {
   ].join(' ');
 }
 
+export const DATA_SOURCE_LABELS = {
+  mock: 'Dữ liệu mẫu',
+  agent: 'Thiết bị trẻ',
+};
+
+export function formatDataSource(source) {
+  if (!source) return '';
+  return DATA_SOURCE_LABELS[source] || String(source);
+}
+
+export const DEVICE_PLATFORM_LABELS = {
+  android: 'Android',
+  ios: 'iOS',
+  mock: 'Dữ liệu mẫu',
+};
+
+export function formatDevicePlatform(platform) {
+  if (!platform) return '';
+  const key = String(platform).toLowerCase();
+  return DEVICE_PLATFORM_LABELS[key] || String(platform);
+}
+
+export const CHILD_STATUS_LABELS = {
+  active: 'Đang theo dõi',
+  paused: 'Tạm dừng',
+  archived: 'Đã lưu trữ',
+};
+
+export function formatChildStatus(status) {
+  if (!status) return '';
+  return CHILD_STATUS_LABELS[status] || String(status);
+}
+
 export const RULE_TYPE_LABELS = {
   daily_limit: 'Giới hạn ngày',
-  app_limit: 'Giới hạn theo ứng dụng',
+  app_limit: 'Giới hạn ứng dụng',
   app_block: 'App cần cảnh báo',
-  bedtime: 'Giờ ngủ (lịch tham chiếu)',
-  school_time: 'Giờ học (lịch tham chiếu)',
+  bedtime: 'Giờ ngủ',
+  school_time: 'Giờ học',
 };
 
 export const RULE_TYPE_TONES = {
@@ -155,22 +188,20 @@ export function getTimezoneOptions(currentTz) {
 export function describeRuleSummary(rule) {
   if (!rule) return '';
   if (rule.type === 'daily_limit') {
-    const days = (rule.config?.days || [])
-      .map((d) => WEEKDAY_SHORT_BY_VALUE.get(d) ?? d)
-      .join(', ');
-    return `${rule.config?.minutes ?? 0} phút/ngày (${days})`;
+    const daysText = formatRuleDaysText(rule.config?.days);
+    return daysText
+      ? `${rule.config?.minutes ?? 0} phút/ngày (${daysText})`
+      : `${rule.config?.minutes ?? 0} phút/ngày`;
   }
   if (rule.type === 'app_limit') {
     return `${rule.target_package} · tối đa ${rule.config?.minutes ?? 0} phút/ngày`;
   }
   if (rule.type === 'app_block') {
-    return `${rule.target_package} · cảnh báo ngay khi sử dụng (chưa chặn thiết bị)`;
+    return `${rule.target_package} · cảnh báo khi mở`;
   }
   if (rule.type === 'bedtime' || rule.type === 'school_time') {
-    const days = (rule.config?.days || [])
-      .map((d) => WEEKDAY_SHORT_BY_VALUE.get(d) ?? d)
-      .join(', ');
-    return `${rule.config?.start ?? ''} – ${rule.config?.end ?? ''} (${days}) · chỉ lưu lịch ở MVP`;
+    const daysText = formatRuleDaysText(rule.config?.days);
+    return `${rule.config?.start ?? ''} – ${rule.config?.end ?? ''}${daysText ? ` (${daysText})` : ''} · tham chiếu`;
   }
   return '';
 }
@@ -219,7 +250,7 @@ export function formatRuleParts(rule) {
     return {
       target: rule.target_package || '',
       isMonoTarget: true,
-      condition: 'Cảnh báo ngay khi mở (chưa chặn thiết bị)',
+      condition: 'Cảnh báo khi mở',
     };
   }
   if (rule.type === 'bedtime' || rule.type === 'school_time') {
@@ -229,7 +260,7 @@ export function formatRuleParts(rule) {
     return {
       target: `${start} – ${end}`,
       isMonoTarget: true,
-      condition: daysText ? `${daysText} · Chỉ lưu lịch ở MVP` : 'Chỉ lưu lịch ở MVP',
+      condition: daysText ? `${daysText} · Tham chiếu` : 'Tham chiếu',
     };
   }
   return { target: '', isMonoTarget: false, condition: '' };

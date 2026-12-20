@@ -67,3 +67,10 @@ cd server && npm test
 # Client component & chart tests
 cd client && npm test
 ```
+
+## Documentation
+
+- [MVP.md](MVP.md) — Đặc tả sản phẩm & phạm vi Phase 1 MVP
+- [STRUCTURE.md](STRUCTURE.md) — Kiến trúc thư mục, schema PostgreSQL & hợp đồng API
+- [AGENTS.md](AGENTS.md) — Hướng dẫn làm việc, lệnh kiểm thử và quy tắc kỹ thuật cho AI coding agents
+- [brain/index.md](brain/index.md) — Obsidian knowledge vault lưu nguyên tắc kỹ thuật, bài học kiểm toán và gotchas dự án

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, formatApiError } from '../api/client.js';
 import { ChildFormDialog } from '../components/children/ChildFormDialog.jsx';
@@ -8,14 +8,23 @@ import { Button } from '../components/ui/Button.jsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.jsx';
 import { ErrorBanner } from '../components/ui/ErrorBanner.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
+import { useToast } from '../components/ui/Toast.jsx';
 import { useAsyncData } from '../hooks/useAsyncData.js';
+import { preloadRoute } from '../routes/loaders.js';
 import '../styles/pages/children.css';
-import { formatDuration } from '../utils/format.js';
+import {
+  formatChildStatus,
+  formatDataSource,
+  formatDuration,
+  hasDemoLabel,
+} from '../utils/format.js';
 
 export function Children({ onChildrenChanged, onDataMutated }) {
+  const { showToast } = useToast();
   const {
     data: children,
     loading,
+    refreshing,
     error,
     reload,
   } = useAsyncData(
@@ -34,6 +43,7 @@ export function Children({ onChildrenChanged, onDataMutated }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingChild, setEditingChild] = useState(null);
 
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deletingChild, setDeletingChild] = useState(null);
   const [deleteError, setDeleteError] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -84,8 +94,21 @@ export function Children({ onChildrenChanged, onDataMutated }) {
     };
   }, [children]);
 
+  const handleChildSaved = useCallback(
+    async (info) => {
+      await reload();
+      if (info?.isEdit) {
+        showToast(`Đã cập nhật hồ sơ "${info.name}".`, 'success');
+      } else if (info?.name) {
+        showToast(`Đã thêm hồ sơ "${info.name}".`, 'success');
+      }
+    },
+    [reload, showToast]
+  );
+
   async function handleDelete() {
     if (!deletingChild) return;
+    const deletedName = deletingChild.display_name;
     setDeleting(true);
     setDeleteError('');
     try {
@@ -93,7 +116,8 @@ export function Children({ onChildrenChanged, onDataMutated }) {
       await reload();
       onDataMutated?.();
       setDeleting(false);
-      setDeletingChild(null);
+      setDeleteConfirmOpen(false);
+      showToast(`Đã xóa hồ sơ "${deletedName}".`, 'success');
     } catch (err) {
       setDeleteError(formatApiError(err, 'Xóa hồ sơ trẻ thất bại.'));
     } finally {
@@ -101,22 +125,24 @@ export function Children({ onChildrenChanged, onDataMutated }) {
     }
   }
 
+  const preloadDetail = () => preloadRoute('/children/:id');
+
   function renderGroupSection({ headingId, title, rows, todaySec, listLabel }) {
     return (
       <section className="kds-children__group" aria-labelledby={headingId}>
-        <div className="kds-section-head kds-children__group-head">
-          <div className="kds-section-head__left">
-            <h2 id={headingId} className="kds-section-head__title">
-              {title}
-            </h2>
-            <Badge variant="outline">{rows.length} hồ sơ</Badge>
-          </div>
-          <span className="kds-section-head__sub kds-num">
-            {formatDuration(todaySec)} hôm nay
-          </span>
-        </div>
-
         <div className="kds-children__sheet">
+          <div className="kds-children__sheet-head">
+            <div className="kds-section-head__left">
+              <h2 id={headingId} className="kds-section-head__title">
+                {title}
+              </h2>
+              <Badge variant="outline">{rows.length} hồ sơ</Badge>
+            </div>
+            <span className="kds-section-head__sub kds-num">
+              {formatDuration(todaySec)} hôm nay
+            </span>
+          </div>
+
           <div className="kds-children__col-head" aria-hidden="true">
             <span>HỒ SƠ</span>
             <span>PHÂN LOẠI &amp; NGUỒN</span>
@@ -140,28 +166,36 @@ export function Children({ onChildrenChanged, onDataMutated }) {
                     <Link
                       to={`/children/${row.id}`}
                       className="kds-inline-link kds-children__name-link"
+                      onMouseEnter={preloadDetail}
+                      onFocus={preloadDetail}
                     >
                       {row.display_name}
                     </Link>
                     <div className="kds-children__sub">
-                      {row.google_email || 'Chưa gắn email nhận diện'}
-                      {row.birth_year ? ` · Sinh năm ${row.birth_year}` : ''}
+                      <span className={row.google_email ? 'kds-mono' : ''}>
+                        {row.google_email || 'Chưa gắn email'}
+                      </span>
+                      {row.birth_year ? (
+                        <span className="kds-num">{` · ${row.birth_year}`}</span>
+                      ) : null}
                     </div>
                   </div>
                 </div>
 
                 <div className="kds-children__col-badges">
                   {row.is_demo ? (
-                    <Badge tone="neutral" variant="outline">
-                      Demo
-                    </Badge>
+                    !hasDemoLabel(row.display_name) && (
+                      <Badge tone="neutral" variant="outline">
+                        Demo
+                      </Badge>
+                    )
                   ) : (
                     <Badge tone="ok">Hồ sơ thật</Badge>
                   )}
-                  {row.status !== 'active' && <Badge tone="warn">{row.status}</Badge>}
-                  <Badge variant="outline" mono>
-                    {row.primary_source}
-                  </Badge>
+                  {row.status !== 'active' && (
+                    <Badge tone="warn">{formatChildStatus(row.status)}</Badge>
+                  )}
+                  <Badge variant="outline">{formatDataSource(row.primary_source)}</Badge>
                   {row.primary_source_locked && <Badge tone="warn">Đã khóa thủ công</Badge>}
                 </div>
 
@@ -197,6 +231,8 @@ export function Children({ onChildrenChanged, onDataMutated }) {
                   <Link
                     to={`/children/${row.id}`}
                     className="kds-btn kds-btn--ghost kds-btn--compact kds-children__action-btn"
+                    onMouseEnter={preloadDetail}
+                    onFocus={preloadDetail}
                   >
                     <Icon name="eye" size={15} />
                     Xem
@@ -220,6 +256,7 @@ export function Children({ onChildrenChanged, onDataMutated }) {
                     onClick={() => {
                       setDeleteError('');
                       setDeletingChild(row);
+                      setDeleteConfirmOpen(true);
                     }}
                   >
                     <Icon name="trash" size={15} />
@@ -243,8 +280,7 @@ export function Children({ onChildrenChanged, onDataMutated }) {
             {!loading && <Badge variant="outline">{children.length} hồ sơ</Badge>}
           </div>
           <p className="kds-page-header__subtitle">
-            Quản lý danh sách trẻ, múi giờ và nguồn dữ liệu mặc định (<code>mock</code> hoặc{' '}
-            <code>agent</code>).
+            Quản lý hồ sơ, múi giờ và nguồn theo dõi.
           </p>
         </div>
         <div className="kds-page-header__actions">
@@ -268,48 +304,71 @@ export function Children({ onChildrenChanged, onDataMutated }) {
           Đang tải danh sách hồ sơ...
         </div>
       ) : children.length === 0 ? (
-        <div className="kds-empty">
+        <div className={`kds-empty ${refreshing ? 'kds-refreshing' : ''}`.trim()}>
           <span className="kds-empty__icon" aria-hidden="true">
             <Icon name="users" size={18} />
           </span>
           <p className="kds-empty__title">Chưa có hồ sơ trẻ nào</p>
-          <p className="kds-field__hint">Bấm Thêm hồ sơ trẻ để bắt đầu theo dõi.</p>
+          <p className="kds-field__hint">Bấm Thêm hồ sơ trẻ để bắt đầu.</p>
         </div>
       ) : (
         <>
-          <section className="kds-children__strip" aria-label="Tổng quan hồ sơ gia đình">
-            <div className="kds-children__strip-cell">
-              <span className="kds-children__strip-label">Hồ sơ thật</span>
-              <strong className="kds-children__strip-val kds-num">{realChildren.length}</strong>
-              <span className="kds-children__strip-sub kds-num">
+          <section
+            className={`kds-children__strip ${refreshing ? 'kds-refreshing' : ''}`.trim()}
+            aria-label="Tổng quan hồ sơ gia đình"
+          >
+            <article className="kds-children__kpi">
+              <div className="kds-children__kpi-head">
+                <span className="kds-children__kpi-label">Hồ sơ thật</span>
+                <span className="kds-children__kpi-icon kds-children__kpi-icon--safe" aria-hidden="true">
+                  <Icon name="shield" size={16} />
+                </span>
+              </div>
+              <strong className="kds-children__kpi-val kds-num">{realChildren.length}</strong>
+              <span className="kds-children__kpi-sub kds-num">
                 {formatDuration(realTodaySec)} hôm nay
               </span>
-            </div>
+            </article>
 
-            <div className="kds-children__strip-cell">
-              <span className="kds-children__strip-label">Hồ sơ mẫu (Demo)</span>
-              <strong className="kds-children__strip-val kds-num">{demoChildren.length}</strong>
-              <span className="kds-children__strip-sub kds-num">
+            <article className="kds-children__kpi">
+              <div className="kds-children__kpi-head">
+                <span className="kds-children__kpi-label">Hồ sơ mẫu</span>
+                <span className="kds-children__kpi-icon kds-children__kpi-icon--accent" aria-hidden="true">
+                  <Icon name="users" size={16} />
+                </span>
+              </div>
+              <strong className="kds-children__kpi-val kds-num">{demoChildren.length}</strong>
+              <span className="kds-children__kpi-sub kds-num">
                 {formatDuration(demoTodaySec)} hôm nay
               </span>
-            </div>
+            </article>
 
-            <div className="kds-children__strip-cell">
-              <span className="kds-children__strip-label">Quy tắc đang bật</span>
-              <strong className="kds-children__strip-val kds-num">{totalActiveRules}</strong>
-              <span className="kds-children__strip-sub kds-num">
+            <article className="kds-children__kpi">
+              <div className="kds-children__kpi-head">
+                <span className="kds-children__kpi-label">Quy tắc đang bật</span>
+                <span className="kds-children__kpi-icon kds-children__kpi-icon--warn" aria-hidden="true">
+                  <Icon name="sliders" size={16} />
+                </span>
+              </div>
+              <strong className="kds-children__kpi-val kds-num">{totalActiveRules}</strong>
+              <span className="kds-children__kpi-sub kds-num">
                 {realRules} thật · {demoRules} mẫu
               </span>
-            </div>
+            </article>
 
-            <div className="kds-children__strip-cell">
-              <span className="kds-children__strip-label">Thiết bị hoạt động</span>
-              <strong className="kds-children__strip-val kds-num">{totalDevices}</strong>
-              <span className="kds-children__strip-sub">Nguồn mock · Phase 2 agent</span>
-            </div>
+            <article className="kds-children__kpi">
+              <div className="kds-children__kpi-head">
+                <span className="kds-children__kpi-label">Thiết bị đang gắn</span>
+                <span className="kds-children__kpi-icon kds-children__kpi-icon--neutral" aria-hidden="true">
+                  <Icon name="smartphone" size={16} />
+                </span>
+              </div>
+              <strong className="kds-children__kpi-val kds-num">{totalDevices}</strong>
+              <span className="kds-children__kpi-sub">Sẵn sàng ghép máy Android</span>
+            </article>
           </section>
 
-          <div className="kds-children__groups">
+          <div className={`kds-children__groups ${refreshing ? 'kds-refreshing' : ''}`.trim()}>
             {realChildren.length > 0 &&
               renderGroupSection({
                 headingId: 'kds-children-real-heading',
@@ -335,22 +394,21 @@ export function Children({ onChildrenChanged, onDataMutated }) {
         open={modalOpen}
         editingChild={editingChild}
         onClose={() => setModalOpen(false)}
-        onSaved={reload}
+        onSaved={handleChildSaved}
       />
 
       <ConfirmDialog
-        open={Boolean(deletingChild)}
+        open={deleteConfirmOpen}
         busy={deleting}
         title="Xác nhận xóa hồ sơ trẻ"
         confirmLabel="Xóa vĩnh viễn"
         error={deleteError}
-        onClose={() => setDeletingChild(null)}
+        onClose={() => setDeleteConfirmOpen(false)}
         onConfirm={handleDelete}
       >
         <p className="kds-children__confirm-text">
-          Xóa hồ sơ <strong>{deletingChild?.display_name}</strong> sẽ xóa toàn bộ thiết bị, lịch sử
-          sử dụng, quy tắc, cảnh báo của trẻ và ẩn dữ liệu cá nhân (redact) trong audit log. Hành
-          động này không thể hoàn tác.
+          Xóa hồ sơ <strong>{deletingChild?.display_name}</strong> cùng toàn bộ lịch sử sử dụng, quy
+          tắc và cảnh báo liên quan? Hành động này không thể hoàn tác.
         </p>
       </ConfirmDialog>
     </div>

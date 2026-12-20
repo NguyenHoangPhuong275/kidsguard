@@ -5,24 +5,32 @@ import { GoogleLogo, Icon } from '../components/ui/Icon.jsx';
 import '../styles/components/button.css';
 import '../styles/pages/login.css';
 
-const OAUTH_ERROR_MESSAGES = {
+const AUTH_ERROR_MESSAGES = {
   oauth_denied: 'Đăng nhập Google đã bị hủy hoặc từ chối. Vui lòng thử lại.',
+  access_denied: 'Đăng nhập Google đã bị hủy hoặc từ chối. Vui lòng thử lại.',
+  oauth_failed: 'Không thể xác thực tài khoản Google lúc này. Vui lòng thử lại.',
+  oauth_state_invalid: 'Phiên xác thực đã hết hạn hoặc không hợp lệ. Vui lòng thử lại.',
+  oauth_invalid: 'Yêu cầu đăng nhập không hợp lệ. Vui lòng đăng nhập lại.',
+  oauth_config: 'Hệ thống đăng nhập Google chưa sẵn sàng. Vui lòng thử lại sau.',
+  session_expired: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
 };
 
 export function Login() {
   const [searchParams] = useSearchParams();
   const errorKey = searchParams.get('error');
-  const errorMsg = errorKey ? OAUTH_ERROR_MESSAGES[errorKey] || 'Đăng nhập thất bại.' : '';
+  const errorMsg = errorKey
+    ? AUTH_ERROR_MESSAGES[errorKey] || 'Đăng nhập không thành công. Vui lòng thử lại.'
+    : '';
 
   return (
     <main className="kds-login">
       <section className="kds-login__showcase" aria-label="Giới thiệu KidsGuard">
         <div className="kds-login__showcase-inner">
           <div className="kds-login__brand-bar">
-            <BrandMark size={32} />
+            <BrandMark size={34} />
             <div>
               <div className="kds-login__brand-name">KidsGuard</div>
-              <div className="kds-login__brand-tag kds-mono">GIÁM SÁT THIẾT BỊ GIA ĐÌNH</div>
+              <div className="kds-login__brand-tag">GIÁM SÁT THIẾT BỊ GIA ĐÌNH</div>
             </div>
           </div>
 
@@ -32,17 +40,23 @@ export function Login() {
                 Kiểm soát thời gian thiết bị rõ ràng cho cả gia đình.
               </h2>
               <p className="kds-login__lead">
-                Theo dõi thời lượng màn hình theo ngày, nhóm ứng dụng nổi bật và cảnh báo vượt
-                ngưỡng trên một bảng điều khiển thống nhất.
+                Theo dõi thời lượng màn hình, ứng dụng nổi bật và cảnh báo vượt ngưỡng theo từng trẻ.
               </p>
             </div>
 
             <LoginPreview />
           </div>
 
-          <p className="kds-login__footnote">
-            MVP Phase 1 · Tách riêng dữ liệu Demo · OAuth chỉ đọc hồ sơ cơ bản
-          </p>
+          <div className="kds-login__footnote-chips">
+            <span className="kds-login__chip">
+              <Icon name="shield-check" size={14} />
+              <span>Tách biệt dữ liệu mẫu</span>
+            </span>
+            <span className="kds-login__chip">
+              <Icon name="lock" size={14} />
+              <span>Không lưu mật khẩu</span>
+            </span>
+          </div>
         </div>
       </section>
 
@@ -50,12 +64,12 @@ export function Login() {
         <div className="kds-login__card">
           <div className="kds-login__card-head">
             <div className="kds-login__mobile-brand">
-              <BrandMark size={32} />
+              <BrandMark size={34} />
             </div>
-            <span className="kds-login__kicker kds-mono">DÀNH CHO PHỤ HUYNH</span>
-            <h1 className="kds-login__title">KidsGuard</h1>
+            <span className="kds-login__kicker">DÀNH CHO PHỤ HUYNH</span>
+            <h1 className="kds-login__title">Đăng nhập KidsGuard</h1>
             <p className="kds-login__subtitle">
-              Theo dõi thời gian sử dụng thiết bị và ứng dụng của trẻ.
+              Theo dõi thời gian sử dụng thiết bị và ứng dụng của trẻ mỗi ngày.
             </p>
           </div>
 
@@ -63,15 +77,10 @@ export function Login() {
             <div className="kds-banner kds-banner--warn" role="alert">
               <span className="kds-banner__lead">
                 <Icon name="alert-triangle" size={16} />
-                {errorMsg}
+                <span>{errorMsg}</span>
               </span>
             </div>
           )}
-
-          <p className="kds-login__desc">
-            Đăng nhập bằng tài khoản Google của phụ huynh để quản lý hồ sơ trẻ, xem biểu đồ thời
-            gian theo ngày và thiết lập quy tắc cảnh báo.
-          </p>
 
           <a href="/api/auth/google" className="kds-btn kds-btn--google kds-login__cta">
             <GoogleLogo size={18} />
@@ -80,16 +89,22 @@ export function Login() {
 
           <ul className="kds-login__notes">
             <li>
-              <Icon name="lock" size={14} className="kds-login__note-icon" />
-              <span>Chỉ yêu cầu thông tin cơ bản (openid, email, profile); không lưu mật khẩu Google.</span>
+              <span className="kds-login__note-badge" aria-hidden="true">
+                <Icon name="lock" size={14} />
+              </span>
+              <span>Chỉ đọc tên, email và ảnh đại diện Google; không lưu mật khẩu.</span>
             </li>
             <li>
-              <Icon name="info" size={14} className="kds-login__note-icon" />
-              <span>Không phải sản phẩm chính thức của Google và không đọc Gmail, Search hay YouTube cá nhân.</span>
+              <span className="kds-login__note-badge" aria-hidden="true">
+                <Icon name="shield" size={14} />
+              </span>
+              <span>Không đọc Gmail, lịch sử tìm kiếm hay YouTube cá nhân.</span>
             </li>
             <li>
-              <Icon name="smartphone" size={14} className="kds-login__note-icon" />
-              <span>Bản MVP sử dụng dữ liệu mẫu (demo) để kiểm thử trước khi ghép Android agent ở Phase 2.</span>
+              <span className="kds-login__note-badge" aria-hidden="true">
+                <Icon name="smartphone" size={14} />
+              </span>
+              <span>Dùng dữ liệu mẫu trước khi ghép thiết bị Android.</span>
             </li>
           </ul>
         </div>

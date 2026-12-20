@@ -6,16 +6,25 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog.jsx';
 import { ErrorBanner } from '../components/ui/ErrorBanner.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
 import { TimezoneSelect } from '../components/ui/TimezoneSelect.jsx';
+import { useToast } from '../components/ui/Toast.jsx';
 import '../styles/pages/settings.css';
 import { DEFAULT_TIMEZONE } from '../utils/format.js';
 
-export function Settings({ parent, onParentUpdated, onDataMutated, onAccountDeleted }) {
+export function Settings({
+  parent,
+  childrenList,
+  onParentUpdated,
+  onDataMutated,
+  onAccountDeleted,
+}) {
+  const { showToast } = useToast();
   const [name, setName] = useState(parent?.name || '');
   const [timezone, setTimezone] = useState(parent?.timezone || DEFAULT_TIMEZONE);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [error, setError] = useState('');
 
+  const [demoCleared, setDemoCleared] = useState(false);
   const [confirmDemoOpen, setConfirmDemoOpen] = useState(false);
   const [demoError, setDemoError] = useState('');
   const [deletingDemo, setDeletingDemo] = useState(false);
@@ -32,6 +41,30 @@ export function Settings({ parent, onParentUpdated, onDataMutated, onAccountDele
     }
   }, [parent]);
 
+  const initialName = parent?.name || '';
+  const initialTz = parent?.timezone || DEFAULT_TIMEZONE;
+  const isDirty = name.trim() !== initialName.trim() || timezone !== initialTz;
+
+  const derivedDemoCount = Array.isArray(childrenList)
+    ? childrenList.filter((c) => c.is_demo).length
+    : null;
+  if (derivedDemoCount !== null && derivedDemoCount > 0 && demoCleared) {
+    setDemoCleared(false);
+  }
+  const noDemoData = demoCleared || derivedDemoCount === 0;
+
+  function handleNameChange(nextVal) {
+    setName(nextVal);
+    if (statusMsg) setStatusMsg('');
+    if (error) setError('');
+  }
+
+  function handleTimezoneChange(nextTz) {
+    setTimezone(nextTz);
+    if (statusMsg) setStatusMsg('');
+    if (error) setError('');
+  }
+
   async function handleSaveProfile(e) {
     e.preventDefault();
     const trimmed = name.trim();
@@ -45,7 +78,9 @@ export function Settings({ parent, onParentUpdated, onDataMutated, onAccountDele
     try {
       const res = await api.updateMe({ name: trimmed, timezone });
       onParentUpdated?.(res.parent);
-      setStatusMsg('Đã lưu thông tin tài khoản và múi giờ.');
+      const savedText = 'Đã lưu thông tin tài khoản và múi giờ.';
+      setStatusMsg(savedText);
+      showToast(savedText, 'success');
     } catch (err) {
       setError(formatApiError(err, 'Cập nhật thất bại.'));
     } finally {
@@ -59,9 +94,13 @@ export function Settings({ parent, onParentUpdated, onDataMutated, onAccountDele
     setStatusMsg('');
     try {
       const res = await api.deleteDemoData();
+      const deletedCount = res.deleted_children_count ?? 0;
+      const doneText = `Đã xóa ${deletedCount} hồ sơ mẫu (Demo).`;
       setDeletingDemo(false);
       setConfirmDemoOpen(false);
-      setStatusMsg(`Đã xóa ${res.deleted_children_count ?? 0} hồ sơ mẫu (Demo).`);
+      setDemoCleared(true);
+      setStatusMsg(doneText);
+      showToast(doneText, 'success');
       onDataMutated?.();
     } catch (err) {
       setDemoError(formatApiError(err, 'Xóa dữ liệu mẫu thất bại.'));
@@ -84,13 +123,15 @@ export function Settings({ parent, onParentUpdated, onDataMutated, onAccountDele
     }
   }
 
+  const parentEmail = parent?.email || '';
+
   return (
     <div className="kds-settings">
       <div className="kds-page-header kds-settings__header">
         <div>
           <h1 className="kds-page-header__title">Cài đặt</h1>
           <p className="kds-page-header__subtitle">
-            Cấu hình múi giờ gia đình, dọn dữ liệu demo và quản lý quyền riêng tư tài khoản.
+            Múi giờ gia đình, dữ liệu mẫu và quyền riêng tư.
           </p>
         </div>
       </div>
@@ -105,109 +146,134 @@ export function Settings({ parent, onParentUpdated, onDataMutated, onAccountDele
       )}
       <ErrorBanner message={error} />
 
-      <div className="kds-settings__sections">
-        {/* 1. Parent Account */}
-        <section className="kds-settings__section">
-          <div className="kds-settings__aside">
-            <h2 className="kds-settings__sec-title">Tài khoản phụ huynh</h2>
-            <p className="kds-settings__sec-desc">
-              Múi giờ gia đình dùng để xác định ranh giới ngày sử dụng mặc định cho các hồ sơ chưa
-              đặt múi giờ riêng.
+      <div className="kds-settings__grid">
+        {/* 1. Parent Account Bento Card */}
+        <section className="kds-settings__card kds-settings__card--wide" aria-labelledby="kds-set-acc-title">
+          <header className="kds-settings__card-head">
+            <span className="kds-settings__icon-box kds-settings__icon-box--accent" aria-hidden="true">
+              <Icon name="settings" size={17} />
+            </span>
+            <div className="kds-settings__card-heading">
+              <h2 id="kds-set-acc-title" className="kds-settings__sec-title">
+                Tài khoản phụ huynh
+              </h2>
+              <p className="kds-settings__sec-desc">
+                Múi giờ mặc định để tính ngày sử dụng cho các hồ sơ chưa đặt riêng.
+              </p>
+            </div>
+          </header>
+
+          <form onSubmit={handleSaveProfile} noValidate>
+            <div className="kds-settings__card-body kds-form-grid">
+              <div className="kds-field">
+                <label className="kds-field__label" htmlFor="kds-set-email">
+                  Email tài khoản Google
+                </label>
+                <input
+                  id="kds-set-email"
+                  className="kds-input kds-mono"
+                  value={parentEmail}
+                  disabled
+                />
+              </div>
+
+              <div className="kds-field">
+                <label className="kds-field__label" htmlFor="kds-set-name">
+                  Tên hiển thị *
+                </label>
+                <input
+                  id="kds-set-name"
+                  className="kds-input"
+                  required
+                  maxLength={120}
+                  value={name}
+                  onChange={(e) => handleNameChange(e.target.value)}
+                />
+              </div>
+
+              <div className="kds-field kds-form-grid__full">
+                <label className="kds-field__label" htmlFor="kds-set-tz">
+                  Múi giờ gia đình
+                </label>
+                <TimezoneSelect
+                  id="kds-set-tz"
+                  value={timezone}
+                  onChange={handleTimezoneChange}
+                />
+              </div>
+            </div>
+
+            <div className="kds-settings__card-footer">
+              <Button variant="primary" type="submit" disabled={saving || !isDirty}>
+                <Icon name="check" size={15} />
+                {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
+              </Button>
+            </div>
+          </form>
+        </section>
+
+        {/* 2. Android Device Pairing Bento Card */}
+        <section className="kds-settings__card" aria-labelledby="kds-set-pair-title">
+          <header className="kds-settings__card-head">
+            <span className="kds-settings__icon-box kds-settings__icon-box--accent" aria-hidden="true">
+              <Icon name="smartphone" size={17} />
+            </span>
+            <div className="kds-settings__card-heading">
+              <div className="kds-settings__title-row">
+                <h2 id="kds-set-pair-title" className="kds-settings__sec-title">
+                  Ghép nối thiết bị Android
+                </h2>
+                <Badge tone="accent" variant="outline">
+                  Sắp ra mắt
+                </Badge>
+              </div>
+              <p className="kds-settings__sec-desc">
+                Đồng bộ trực tiếp từ thiết bị Android của trẻ.
+              </p>
+            </div>
+          </header>
+
+          <div className="kds-settings__card-body">
+            <p className="kds-settings__text">
+              Tính năng tạo mã ghép nối và đồng bộ máy thật sẽ mở ở bản kế tiếp; hiện bạn có thể
+              trải nghiệm đầy đủ bằng dữ liệu mẫu.
             </p>
-          </div>
-
-          <div className="kds-settings__panel">
-            <form onSubmit={handleSaveProfile}>
-              <div className="kds-settings__panel-body kds-form-grid">
-                <div className="kds-field">
-                  <label className="kds-field__label" htmlFor="kds-set-email">
-                    Email Google (chỉ đọc)
-                  </label>
-                  <input
-                    id="kds-set-email"
-                    className="kds-input kds-mono"
-                    value={parent?.email || ''}
-                    disabled
-                  />
-                </div>
-
-                <div className="kds-field">
-                  <label className="kds-field__label" htmlFor="kds-set-name">
-                    Tên hiển thị *
-                  </label>
-                  <input
-                    id="kds-set-name"
-                    className="kds-input"
-                    required
-                    maxLength={120}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </div>
-
-                <div className="kds-field kds-form-grid__full">
-                  <label className="kds-field__label" htmlFor="kds-set-tz">
-                    Múi giờ gia đình (IANA)
-                  </label>
-                  <TimezoneSelect id="kds-set-tz" value={timezone} onChange={setTimezone} />
-                </div>
-              </div>
-
-              <div className="kds-settings__panel-footer">
-                <Button variant="primary" type="submit" disabled={saving}>
-                  <Icon name="check" size={15} />
-                  {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
-                </Button>
-              </div>
-            </form>
           </div>
         </section>
 
-        {/* 2. Android Agent Pairing (Phase 2) */}
-        <section className="kds-settings__section">
-          <div className="kds-settings__aside">
-            <div className="kds-settings__title-row">
-              <h2 className="kds-settings__sec-title">Ghép nối thiết bị Android</h2>
-              <Badge tone="accent" variant="outline">
-                Phase 2
-              </Badge>
-            </div>
-            <p className="kds-settings__sec-desc">
-              Nguồn dữ liệu thời gian thực gửi từ thiết bị của trẻ qua Android agent.
-            </p>
-          </div>
-
-          <div className="kds-settings__panel">
-            <div className="kds-settings__panel-body kds-settings__info-row">
-              <span className="kds-settings__icon-box" aria-hidden="true">
-                <Icon name="smartphone" size={18} />
-              </span>
-              <p className="kds-settings__text">
-                Tính năng tạo mã ghép nối (QR / base32) và nhận dữ liệu từ Android agent (
-                <code>POST /api/usage</code>) chưa bật trong bản MVP Phase 1. Bản hiện tại chỉ vận
-                hành với dữ liệu mẫu (mock).
+        {/* 3. Demo Data Cleanup Bento Card */}
+        <section className="kds-settings__card" aria-labelledby="kds-set-demo-title">
+          <header className="kds-settings__card-head">
+            <span className="kds-settings__icon-box kds-settings__icon-box--warn" aria-hidden="true">
+              <Icon name="sparkles" size={17} />
+            </span>
+            <div className="kds-settings__card-heading">
+              <div className="kds-settings__title-row">
+                <h2 id="kds-set-demo-title" className="kds-settings__sec-title">
+                  Dữ liệu mẫu (Demo)
+                </h2>
+                {derivedDemoCount !== null && (
+                  <Badge variant="outline" className="kds-num">
+                    {noDemoData ? 0 : derivedDemoCount} hồ sơ
+                  </Badge>
+                )}
+              </div>
+              <p className="kds-settings__sec-desc">
+                Xóa toàn bộ hồ sơ, lịch sử sử dụng và cảnh báo có nhãn Demo.
               </p>
             </div>
-          </div>
-        </section>
+          </header>
 
-        {/* 3. Demo Data Cleanup */}
-        <section className="kds-settings__section">
-          <div className="kds-settings__aside">
-            <h2 className="kds-settings__sec-title">Dữ liệu mẫu (Demo)</h2>
-            <p className="kds-settings__sec-desc">
-              Xóa riêng toàn bộ hồ sơ trẻ, thiết bị, usage, quy tắc và cảnh báo có nhãn Demo.
+          <div className="kds-settings__card-body kds-settings__card-stack">
+            <p className="kds-settings__text">
+              {noDemoData
+                ? 'Không còn hồ sơ mẫu nào trong tài khoản.'
+                : 'Không tự tạo lại ở lần đăng nhập sau; hồ sơ trẻ thật giữ nguyên.'}
             </p>
-          </div>
-
-          <div className="kds-settings__panel">
-            <div className="kds-settings__panel-body kds-settings__row">
-              <p className="kds-settings__text">
-                Sau khi xóa, các lần đăng nhập tiếp theo sẽ không tự tạo lại dữ liệu mẫu. Hồ sơ trẻ
-                thật không bị ảnh hưởng.
-              </p>
+            <div className="kds-settings__card-action">
               <Button
                 variant="danger-subtle"
+                disabled={noDemoData || deletingDemo}
                 onClick={() => {
                   setDemoError('');
                   setConfirmDemoOpen(true);
@@ -220,44 +286,48 @@ export function Settings({ parent, onParentUpdated, onDataMutated, onAccountDele
           </div>
         </section>
 
-        {/* 4. Danger Zone — Account Deletion */}
-        <section className="kds-settings__section">
-          <div className="kds-settings__aside">
-            <h2 className="kds-settings__sec-title kds-settings__sec-title--danger">
-              Xóa tài khoản và toàn bộ dữ liệu
-            </h2>
-            <p className="kds-settings__sec-desc">
-              Xóa vĩnh viễn tài khoản phụ huynh, toàn bộ hồ sơ trẻ, thiết bị, lịch sử usage, quy
-              tắc, cảnh báo và audit log.
-            </p>
-          </div>
-
-          <div className="kds-settings__panel kds-settings__panel--danger">
-            <div className="kds-settings__panel-body kds-settings__row">
-              <div className="kds-settings__danger-lead">
-                <span
-                  className="kds-settings__icon-box kds-settings__icon-box--danger"
-                  aria-hidden="true"
-                >
-                  <Icon name="alert-triangle" size={18} />
-                </span>
-                <p className="kds-settings__text">
-                  Hành động này không thể khôi phục. Phiên đăng nhập hiện tại sẽ bị thu hồi ngay lập
-                  tức.
-                </p>
-              </div>
-              <Button
-                variant="danger-subtle"
-                onClick={() => {
-                  setAccountError('');
-                  setConfirmEmailInput('');
-                  setConfirmAccountOpen(true);
-                }}
+        {/* 4. Danger Zone — Account Deletion Bento Card */}
+        <section
+          className="kds-settings__card kds-settings__card--wide kds-settings__card--danger"
+          aria-labelledby="kds-set-danger-title"
+        >
+          <header className="kds-settings__card-head kds-settings__card-head--danger">
+            <span
+              className="kds-settings__icon-box kds-settings__icon-box--danger"
+              aria-hidden="true"
+            >
+              <Icon name="alert-triangle" size={17} />
+            </span>
+            <div className="kds-settings__card-heading">
+              <h2
+                id="kds-set-danger-title"
+                className="kds-settings__sec-title kds-settings__sec-title--danger"
               >
-                <Icon name="trash" size={15} />
-                Xóa tài khoản
-              </Button>
+                Xóa tài khoản &amp; dữ liệu
+              </h2>
+              <p className="kds-settings__sec-desc">
+                Xóa vĩnh viễn tài khoản, hồ sơ trẻ, lịch sử sử dụng và nhật ký hoạt động.
+              </p>
             </div>
+          </header>
+
+          <div className="kds-settings__card-body kds-settings__row">
+            <p className="kds-settings__text">
+              Hành động không thể khôi phục; phiên đăng nhập hiện tại sẽ kết thúc ngay sau khi xác
+              nhận.
+            </p>
+            <Button
+              variant="danger-subtle"
+              disabled={!parentEmail}
+              onClick={() => {
+                setAccountError('');
+                setConfirmEmailInput('');
+                setConfirmAccountOpen(true);
+              }}
+            >
+              <Icon name="trash" size={15} />
+              Xóa tài khoản
+            </Button>
           </div>
         </section>
       </div>
@@ -272,8 +342,8 @@ export function Settings({ parent, onParentUpdated, onDataMutated, onAccountDele
         onConfirm={handleDeleteDemo}
       >
         <p className="kds-settings__text">
-          Toàn bộ trẻ mẫu (<code>is_demo = true</code>), dữ liệu usage mẫu và cảnh báo đi kèm sẽ bị
-          xóa vĩnh viễn. Hồ sơ trẻ thật không bị ảnh hưởng.
+          Xóa vĩnh viễn toàn bộ hồ sơ, lịch sử sử dụng mẫu và cảnh báo Demo? Hồ sơ trẻ thật không
+          bị ảnh hưởng.
         </p>
       </ConfirmDialog>
 
@@ -282,7 +352,7 @@ export function Settings({ parent, onParentUpdated, onDataMutated, onAccountDele
         busy={deletingAccount}
         title="Xác nhận xóa tài khoản"
         confirmLabel="Xóa vĩnh viễn tài khoản"
-        confirmDisabled={confirmEmailInput.trim() !== (parent?.email || '')}
+        confirmDisabled={!parentEmail || confirmEmailInput.trim() !== parentEmail}
         error={accountError}
         onClose={() => {
           setConfirmAccountOpen(false);
@@ -292,15 +362,15 @@ export function Settings({ parent, onParentUpdated, onDataMutated, onAccountDele
       >
         <label className="kds-field__label" htmlFor="kds-confirm-delete-email">
           Nhập chính xác email{' '}
-          <strong className="kds-settings__confirm-email kds-mono">{parent?.email}</strong> để xác
-          nhận xóa toàn bộ dữ liệu gia đình khỏi KidsGuard:
+          <strong className="kds-settings__confirm-email kds-mono">{parentEmail}</strong> để xác
+          nhận xóa tài khoản:
         </label>
         <input
           id="kds-confirm-delete-email"
           className="kds-input kds-mono"
           value={confirmEmailInput}
           onChange={(e) => setConfirmEmailInput(e.target.value)}
-          placeholder={parent?.email || ''}
+          placeholder={parentEmail}
         />
       </ConfirmDialog>
     </div>

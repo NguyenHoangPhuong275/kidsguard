@@ -1,169 +1,250 @@
+/* Docked Frosted-Glass Topbar — flush with Left App Rail & Workspace */
 .kds-header {
   position: sticky;
   top: 0;
-  z-index: 40;
-  height: 60px;
-  background-color: var(--kds-surface-1);
-  border-bottom: 1px solid var(--kds-border-default);
+  z-index: var(--kds-z-header);
+  width: 100%;
+  height: 56px;
+  background-color: var(--kds-glass-bg);
+  backdrop-filter: var(--kds-glass-blur);
+  -webkit-backdrop-filter: var(--kds-glass-blur);
+  border-bottom: 1px solid var(--kds-border);
+  flex-shrink: 0;
 }
 
 .kds-header__inner {
   width: 100%;
-  max-width: 1280px;
-  height: 60px;
+  max-width: 1208px;
+  height: 100%;
   margin: 0 auto;
-  padding: 0 32px;
+  padding: 0 24px;
   display: flex;
-  align-items: stretch;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
 }
 
 .kds-header__left {
   display: flex;
-  align-items: stretch;
-  gap: 14px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
+  flex: 1;
 }
 
-.kds-header .kds-header__menu-btn {
+.kds-header .kds-header__menu-btn,
+.kds-header__brand {
   display: none;
-  align-self: center;
   flex-shrink: 0;
 }
 
 .kds-header__brand {
-  display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
-  align-self: center;
-  color: var(--kds-ink-primary);
-  flex-shrink: 0;
+  min-height: var(--kds-control-height);
+  border-radius: var(--kds-radius-sm);
+  color: var(--kds-ink);
+  text-decoration: none;
+  transition: opacity var(--kds-dur-fast) var(--kds-ease-out);
 }
 
 .kds-header__brand:hover {
+  opacity: 0.84;
   text-decoration: none;
 }
 
 .kds-header__brand-name {
   font-size: 15px;
   font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--kds-ink-primary);
+  letter-spacing: -0.025em;
+  color: var(--kds-ink);
   white-space: nowrap;
 }
 
-.kds-header__divider {
-  width: 1px;
-  height: 20px;
-  background-color: var(--kds-border-default);
-  align-self: center;
-  flex-shrink: 0;
-}
-
-/* Architectural full-height topbar navigation tabs */
-.kds-header__nav {
+/* Desktop contextual route title + live family date pill */
+.kds-header__context {
   display: flex;
-  align-items: stretch;
-  gap: 4px;
+  align-items: center;
+  gap: 12px;
   min-width: 0;
 }
 
-.kds-header__tab {
-  position: relative;
+.kds-header__route {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.kds-header__route-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--kds-accent-soft);
+  border: 1px solid var(--kds-accent-border);
+  color: var(--kds-accent);
+  flex-shrink: 0;
+}
+
+.kds-header__route-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--kds-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kds-header__crumb {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 100%;
-  min-height: 44px;
-  padding: 0 10px;
-  color: var(--kds-ink-secondary);
+  min-width: 0;
   font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition: color 140ms ease;
 }
 
-.kds-header__tab:hover {
-  color: var(--kds-ink-primary);
+.kds-header__crumb-link {
+  color: var(--kds-ink-3);
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: color var(--kds-dur-fast) var(--kds-ease-out);
+}
+
+.kds-header__crumb-link:hover {
+  color: var(--kds-accent);
   text-decoration: none;
 }
 
-.kds-header__tab--active {
-  color: var(--kds-ink-primary);
-  font-weight: 600;
+.kds-header__crumb-sep {
+  color: var(--kds-ink-muted);
+  flex-shrink: 0;
 }
 
-.kds-header__tab--active::after {
+.kds-header__crumb-current {
+  color: var(--kds-ink);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kds-header__date-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--kds-radius-pill);
+  background-color: var(--kds-surface-2);
+  border: 1px solid var(--kds-border-subtle);
+  color: var(--kds-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.kds-header__date-icon {
+  color: var(--kds-ink-3);
+}
+
+/* Right Action Cluster */
+.kds-header__right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+/* Quick Alerts Bell Icon Button + Solid #e11d48 Unread Pill (NEVER animate opacity) */
+.kds-header__bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--kds-radius-sm);
+  border: 1px solid var(--kds-border);
+  background-color: var(--kds-surface);
+  color: var(--kds-ink-2);
+  text-decoration: none;
+  flex-shrink: 0;
+  transition:
+    background-color var(--kds-dur-fast) var(--kds-ease-out),
+    border-color var(--kds-dur-fast) var(--kds-ease-out),
+    color var(--kds-dur-fast) var(--kds-ease-out),
+    box-shadow var(--kds-dur-fast) var(--kds-ease-out);
+}
+
+/* Preserve 44px accessible touch target */
+.kds-header__bell::after {
   content: '';
   position: absolute;
-  bottom: -1px;
-  left: 8px;
-  right: 8px;
-  height: 2px;
-  background-color: var(--kds-ink-primary);
+  inset: -3px;
 }
 
-.kds-header__count {
+.kds-header__bell:hover {
+  background-color: var(--kds-surface);
+  border-color: var(--kds-border-strong);
+  box-shadow: var(--kds-shadow-control);
+  color: var(--kds-ink);
+  text-decoration: none;
+}
+
+.kds-header__bell--active {
+  background-color: var(--kds-accent-soft);
+  border-color: var(--kds-accent-border);
+  color: var(--kds-accent);
+}
+
+.kds-header__bell-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 5px;
+  border-radius: var(--kds-radius-pill);
   background-color: var(--kds-danger);
+  border: 2px solid var(--kds-surface);
   color: #ffffff;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
   line-height: 1;
+  opacity: 1;
+  pointer-events: none;
 }
 
-.kds-header__right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
+.kds-header__divider {
+  width: 1px;
+  height: 20px;
+  background-color: var(--kds-border-strong);
   flex-shrink: 0;
-}
-
-.kds-header__account {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.kds-header__account-name {
-  max-width: 155px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--kds-ink-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.kds-header__logout {
-  color: var(--kds-ink-tertiary);
-}
-
-.kds-header__logout:hover:not(:disabled) {
-  color: var(--kds-ink-primary);
 }
 
 @media (max-width: 1200px) {
   .kds-header__inner {
-    padding: 0 20px;
+    padding: 0 18px;
+    gap: 10px;
   }
 
-  .kds-header__account-name {
+  .kds-header__date-pill {
     display: none;
   }
 
-  .kds-header__tab {
-    padding: 0 8px;
+  .kds-header__right {
+    gap: 8px;
   }
 }
 
@@ -173,43 +254,47 @@
   }
 
   .kds-header__inner {
-    height: 56px;
-    padding: 0 12px;
-    gap: 8px;
-    align-items: center;
+    padding: 0 16px;
+    gap: 10px;
   }
 
   .kds-header__left {
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
+    flex: 0 0 auto;
+    gap: 6px;
   }
 
-  .kds-header .kds-header__menu-btn {
+  .kds-header .kds-header__menu-btn,
+  .kds-header__brand {
     display: inline-flex;
-    padding: 0 10px;
   }
 
-  .kds-header__brand svg {
-    width: 26px;
-    height: 26px;
-  }
-
+  .kds-header__context,
   .kds-header__divider,
-  .kds-header__nav,
-  .kds-header__account {
+  .kds-header__right .kds-account-menu {
     display: none;
   }
 
   .kds-header__right {
     flex: 1;
     min-width: 0;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .kds-header__bell {
+    width: 36px;
+    height: 36px;
   }
 }
 
 @media (max-width: 480px) {
+  .kds-header__inner {
+    padding: 0 12px;
+    gap: 8px;
+  }
+
   .kds-header__brand {
-    min-width: 44px;
+    min-width: 32px;
     justify-content: center;
   }
 

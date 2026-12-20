@@ -5,17 +5,22 @@
   gap: 8px;
   min-height: var(--kds-control-height);
   padding: 0 var(--kds-space-4);
-  border-radius: var(--kds-radius-control);
+  border-radius: var(--kds-radius-sm);
   border: 1px solid var(--kds-control-border);
-  background-color: var(--kds-surface-1);
-  color: var(--kds-ink-primary);
+  background-color: var(--kds-surface);
+  color: var(--kds-ink);
   font-size: 13px;
   font-weight: 500;
   line-height: 1;
+  box-shadow: var(--kds-shadow-control);
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease,
-    transform 80ms ease;
+  transition:
+    background-color var(--kds-dur-fast) var(--kds-ease-out),
+    border-color var(--kds-dur-fast) var(--kds-ease-out),
+    box-shadow var(--kds-dur-fast) var(--kds-ease-out),
+    color var(--kds-dur-fast) var(--kds-ease-out),
+    transform var(--kds-dur-base) var(--kds-ease-spring);
 }
 
 .kds-btn:hover:not(:disabled) {
@@ -25,25 +30,38 @@
 }
 
 .kds-btn:active:not(:disabled) {
-  transform: translateY(1px);
+  background-color: var(--kds-surface-3);
+  transform: scale(0.99);
 }
 
 .kds-btn:disabled {
   opacity: 0.48;
+  box-shadow: none;
   cursor: not-allowed;
 }
 
+.kds-btn--pill {
+  border-radius: var(--kds-radius-pill);
+}
+
 .kds-btn--primary {
-  background-color: var(--kds-accent);
-  border-color: var(--kds-accent);
+  background: var(--kds-accent-grad);
+  border-color: transparent;
   color: var(--kds-accent-ink);
   font-weight: 600;
+  box-shadow: 0 1px 3px rgba(37, 99, 235, 0.16);
 }
 
 .kds-btn--primary:hover:not(:disabled) {
-  background-color: var(--kds-accent-hover);
-  border-color: var(--kds-accent-hover);
+  background: linear-gradient(135deg, #1d4ed8 0%, #4338ca 100%);
+  border-color: transparent;
   color: var(--kds-accent-ink);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.22);
+}
+
+.kds-btn--primary:active:not(:disabled) {
+  background: linear-gradient(135deg, #1e40af 0%, #3730a3 100%);
+  box-shadow: none;
 }
 
 .kds-btn--google {
@@ -51,56 +69,71 @@
   border-radius: var(--kds-radius-md);
   font-size: 14px;
   font-weight: 600;
+  box-shadow: var(--kds-shadow-card);
+}
+
+.kds-btn--google:hover:not(:disabled) {
+  background-color: var(--kds-surface);
+  box-shadow: var(--kds-shadow-card-hover);
 }
 
 .kds-btn--danger {
-  background-color: var(--kds-danger-solid);
-  border-color: var(--kds-danger-solid);
+  background-color: var(--kds-danger);
+  border-color: transparent;
   color: #ffffff;
   font-weight: 600;
+  box-shadow: 0 1px 3px rgba(225, 29, 72, 0.16);
 }
 
 .kds-btn--danger:hover:not(:disabled) {
-  background-color: var(--kds-danger-solid-hover);
-  border-color: var(--kds-danger-solid-hover);
+  background-color: var(--kds-danger-ink);
+  border-color: transparent;
   color: #ffffff;
+  box-shadow: 0 2px 8px rgba(225, 29, 72, 0.22);
+}
+
+.kds-btn--danger:active:not(:disabled) {
+  background-color: #9f1239;
 }
 
 .kds-btn--danger-subtle {
   background-color: var(--kds-danger-soft);
   border-color: var(--kds-danger-border);
-  color: var(--kds-danger-text);
+  color: var(--kds-danger-ink);
   font-weight: 600;
+  box-shadow: none;
 }
 
 .kds-btn--danger-subtle:hover:not(:disabled) {
   background-color: var(--kds-danger-soft-hover);
   border-color: var(--kds-danger);
-  color: var(--kds-danger-hover);
+  color: var(--kds-danger-ink);
 }
 
 .kds-btn--danger-ghost {
   background-color: transparent;
   border-color: transparent;
-  color: var(--kds-ink-secondary);
+  box-shadow: none;
+  color: var(--kds-ink-2);
 }
 
 .kds-btn--danger-ghost:hover:not(:disabled) {
   background-color: var(--kds-danger-soft);
   border-color: var(--kds-danger-border);
-  color: var(--kds-danger-text);
+  color: var(--kds-danger-ink);
 }
 
 .kds-btn--ghost {
   background-color: transparent;
   border-color: transparent;
-  color: var(--kds-ink-secondary);
+  box-shadow: none;
+  color: var(--kds-ink-2);
 }
 
 .kds-btn--ghost:hover:not(:disabled) {
   background-color: var(--kds-surface-2);
   border-color: var(--kds-border-subtle);
-  color: var(--kds-ink-primary);
+  color: var(--kds-ink);
 }
 
 .kds-btn--compact {

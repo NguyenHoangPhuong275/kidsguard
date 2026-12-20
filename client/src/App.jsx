@@ -1,17 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api, setCsrfToken, setOnUnauthorized } from './api/client.js';
 import { AppLayout } from './components/layout/AppLayout.jsx';
+import { ToastProvider } from './components/ui/Toast.jsx';
+import { routeLoaders } from './routes/loaders.js';
 
-const Alerts = lazy(() => import('./pages/Alerts.jsx').then((m) => ({ default: m.Alerts })));
-const ChildDetail = lazy(() =>
-  import('./pages/ChildDetail.jsx').then((m) => ({ default: m.ChildDetail }))
-);
-const Children = lazy(() => import('./pages/Children.jsx').then((m) => ({ default: m.Children })));
-const Login = lazy(() => import('./pages/Login.jsx').then((m) => ({ default: m.Login })));
-const Overview = lazy(() => import('./pages/Overview.jsx').then((m) => ({ default: m.Overview })));
-const Rules = lazy(() => import('./pages/Rules.jsx').then((m) => ({ default: m.Rules })));
-const Settings = lazy(() => import('./pages/Settings.jsx').then((m) => ({ default: m.Settings })));
+const Alerts = lazy(routeLoaders['/alerts']);
+const ChildDetail = lazy(routeLoaders['/children/:id']);
+const Children = lazy(routeLoaders['/children']);
+const Login = lazy(routeLoaders['/login']);
+const Overview = lazy(routeLoaders['/']);
+const Rules = lazy(routeLoaders['/rules']);
+const Settings = lazy(routeLoaders['/settings']);
 
 const PAGE_LOADING_FALLBACK = (
   <div className="kds-banner" role="status">
@@ -19,52 +19,60 @@ const PAGE_LOADING_FALLBACK = (
   </div>
 );
 
+function SharedStateGuard({ active, onPathChange }) {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    if (!active) return;
+    onPathChange(pathname);
+  }, [active, pathname, onPathChange]);
+
+  return null;
+}
+
 export function App() {
   const [parent, setParent] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [childrenList, setChildrenList] = useState([]);
   const [unreadAlertsCount, setUnreadAlertsCount] = useState(0);
 
-  const sharedControllerRef = useRef(null);
+  const childrenControllerRef = useRef(null);
   const unreadControllerRef = useRef(null);
+  const childrenLoadedRef = useRef(false);
+  const unreadLoadedRef = useRef(false);
 
   const clearAuthState = useCallback(() => {
-    sharedControllerRef.current?.abort();
-    sharedControllerRef.current = null;
+    childrenControllerRef.current?.abort();
+    childrenControllerRef.current = null;
     unreadControllerRef.current?.abort();
     unreadControllerRef.current = null;
+    childrenLoadedRef.current = false;
+    unreadLoadedRef.current = false;
     setCsrfToken(null);
     setParent(null);
     setChildrenList([]);
     setUnreadAlertsCount(0);
   }, []);
 
-  const refreshSharedState = useCallback(
-    async ({ includeChildren = true, includeUnread = true } = {}) => {
-      if (!includeChildren && !includeUnread) return;
-      sharedControllerRef.current?.abort();
-      const controller = new AbortController();
-      sharedControllerRef.current = controller;
-      const { signal } = controller;
+  const refreshChildren = useCallback(async () => {
+    childrenControllerRef.current?.abort();
+    const controller = new AbortController();
+    childrenControllerRef.current = controller;
+    const { signal } = controller;
 
-      try {
-        const [childrenRes, alertsRes] = await Promise.all([
-          includeChildren ? api.getChildren({ signal }) : null,
-          includeUnread ? api.getAlerts({ isRead: 'false', page: 1, limit: 1, signal }) : null,
-        ]);
-        if (signal.aborted) return;
-        if (childrenRes) setChildrenList(childrenRes.data || []);
-        if (alertsRes) setUnreadAlertsCount(alertsRes.pagination?.total ?? 0);
-      } catch {
-        // Handled by unauthorized interceptor or page error states
-      } finally {
-        if (sharedControllerRef.current === controller) {
-          sharedControllerRef.current = null;
-        }
+    try {
+      const childrenRes = await api.getChildren({ signal });
+      if (signal.aborted) return;
+      childrenLoadedRef.current = true;
+      setChildrenList(childrenRes.data || []);
+    } catch {
+      // Handled by unauthorized interceptor or page error states
+    } finally {
+      if (childrenControllerRef.current === controller) {
+        childrenControllerRef.current = null;
       }
-    },
-    []
-  );
+    }
+  }, []);
 
   const refreshUnreadCount = useCallback(async () => {
     unreadControllerRef.current?.abort();
@@ -75,6 +83,7 @@ export function App() {
     try {
       const alertsRes = await api.getAlerts({ isRead: 'false', page: 1, limit: 1, signal });
       if (signal.aborted) return;
+      unreadLoadedRef.current = true;
       setUnreadAlertsCount(alertsRes.pagination?.total ?? 0);
     } catch {
       // Handled by unauthorized interceptor or page error states
@@ -84,6 +93,45 @@ export function App() {
       }
     }
   }, []);
+
+  const refreshSharedState = useCallback(
+    ({ includeChildren = true, includeUnread = true } = {}) => {
+      if (includeChildren) refreshChildren();
+      if (includeUnread) refreshUnreadCount();
+    },
+    [refreshChildren, refreshUnreadCount]
+  );
+
+  const handleChildrenChanged = useCallback((nextChildren) => {
+    childrenLoadedRef.current = true;
+    setChildrenList(Array.isArray(nextChildren) ? nextChildren : []);
+  }, []);
+
+  const handleUnreadCountChange = useCallback((nextCount) => {
+    unreadLoadedRef.current = true;
+    setUnreadAlertsCount(Number(nextCount) || 0);
+  }, []);
+
+  const ensureSharedStateForPath = useCallback(
+    (pathname) => {
+      if (
+        !childrenLoadedRef.current &&
+        pathname !== '/children' &&
+        !childrenControllerRef.current
+      ) {
+        refreshChildren();
+      }
+      if (
+        !unreadLoadedRef.current &&
+        pathname !== '/' &&
+        pathname !== '/alerts' &&
+        !unreadControllerRef.current
+      ) {
+        refreshUnreadCount();
+      }
+    },
+    [refreshChildren, refreshUnreadCount]
+  );
 
   const handleSharedStateMutated = useCallback(() => {
     refreshSharedState();
@@ -116,7 +164,7 @@ export function App() {
     bootstrap();
     return () => {
       controller.abort();
-      sharedControllerRef.current?.abort();
+      childrenControllerRef.current?.abort();
       unreadControllerRef.current?.abort();
       setOnUnauthorized(null);
     };
@@ -143,68 +191,75 @@ export function App() {
   }
 
   return (
-    <BrowserRouter>
-      <Suspense fallback={PAGE_LOADING_FALLBACK}>
-        <Routes>
-          <Route path="/login" element={parent ? <Navigate to="/" replace /> : <Login />} />
+    <ToastProvider>
+      <BrowserRouter>
+        <SharedStateGuard active={Boolean(parent)} onPathChange={ensureSharedStateForPath} />
+        <Suspense fallback={PAGE_LOADING_FALLBACK}>
+          <Routes>
+            <Route path="/login" element={parent ? <Navigate to="/" replace /> : <Login />} />
 
-          <Route
-            element={
-              parent ? (
-                <AppLayout
-                  parent={parent}
-                  childrenList={childrenList}
-                  unreadAlertsCount={unreadAlertsCount}
-                  onLogout={handleLogout}
-                />
-              ) : (
-                <Navigate to="/login" replace />
-              )
-            }
-          >
-            <Route path="/" element={<Overview onUnreadCountChange={setUnreadAlertsCount} />} />
             <Route
-              path="/children"
               element={
-                <Children
-                  onChildrenChanged={setChildrenList}
-                  onDataMutated={refreshUnreadCount}
-                />
+                parent ? (
+                  <AppLayout
+                    parent={parent}
+                    childrenList={childrenList}
+                    unreadAlertsCount={unreadAlertsCount}
+                    onLogout={handleLogout}
+                  />
+                ) : (
+                  <Navigate to="/login" replace />
+                )
               }
-            />
-            <Route path="/children/:id" element={<ChildDetail />} />
-            <Route
-              path="/rules"
-              element={
-                <Rules childrenList={childrenList} onDataMutated={refreshUnreadCount} />
-              }
-            />
-            <Route
-              path="/alerts"
-              element={
-                <Alerts
-                  parent={parent}
-                  childrenList={childrenList}
-                  onUnreadCountChange={setUnreadAlertsCount}
-                />
-              }
-            />
-            <Route
-              path="/settings"
-              element={
-                <Settings
-                  parent={parent}
-                  onParentUpdated={setParent}
-                  onDataMutated={handleSharedStateMutated}
-                  onAccountDeleted={clearAuthState}
-                />
-              }
-            />
-          </Route>
+            >
+              <Route
+                path="/"
+                element={<Overview onUnreadCountChange={handleUnreadCountChange} />}
+              />
+              <Route
+                path="/children"
+                element={
+                  <Children
+                    onChildrenChanged={handleChildrenChanged}
+                    onDataMutated={refreshUnreadCount}
+                  />
+                }
+              />
+              <Route path="/children/:id" element={<ChildDetail />} />
+              <Route
+                path="/rules"
+                element={
+                  <Rules childrenList={childrenList} onDataMutated={refreshUnreadCount} />
+                }
+              />
+              <Route
+                path="/alerts"
+                element={
+                  <Alerts
+                    parent={parent}
+                    childrenList={childrenList}
+                    onUnreadCountChange={handleUnreadCountChange}
+                  />
+                }
+              />
+              <Route
+                path="/settings"
+                element={
+                  <Settings
+                    parent={parent}
+                    childrenList={childrenList}
+                    onParentUpdated={setParent}
+                    onDataMutated={handleSharedStateMutated}
+                    onAccountDeleted={clearAuthState}
+                  />
+                }
+              />
+            </Route>
 
-          <Route path="*" element={<Navigate to={parent ? '/' : '/login'} replace />} />
-        </Routes>
-      </Suspense>
-    </BrowserRouter>
+            <Route path="*" element={<Navigate to={parent ? '/' : '/login'} replace />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+    </ToastProvider>
   );
 }

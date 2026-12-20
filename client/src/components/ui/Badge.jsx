@@ -7,9 +7,10 @@ export function Badge({
   children,
   className = '',
 }) {
+  const normalizedTone = tone === 'safe' ? 'ok' : tone;
   const classes = [
     'kds-badge',
-    `kds-badge--${tone}`,
+    `kds-badge--${normalizedTone}`,
     variant === 'outline' ? 'kds-badge--outline' : '',
     mono ? 'kds-mono' : '',
     className,

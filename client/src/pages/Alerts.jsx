@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, formatApiError } from '../api/client.js';
 import { AlertItem } from '../components/alerts/AlertItem.jsx';
 import { Button } from '../components/ui/Button.jsx';
-import { ChildSelect } from '../components/ui/ChildSelect.jsx';
+import { ChildMenu } from '../components/ui/ChildMenu.jsx';
 import { ErrorBanner } from '../components/ui/ErrorBanner.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
+import { SegmentedControl } from '../components/ui/SegmentedControl.jsx';
+import { useToast } from '../components/ui/Toast.jsx';
 import { useAsyncData } from '../hooks/useAsyncData.js';
 import '../styles/pages/alerts.css';
 
@@ -27,15 +29,26 @@ const INITIAL_ALERTS_STATE = {
 };
 
 export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
+  const { showToast } = useToast();
   const [childId, setChildId] = useState('');
   const [isRead, setIsRead] = useState('');
   const [page, setPage] = useState(1);
-  const [reloadTick, setReloadTick] = useState(0);
+  const [globalUnreadCount, setGlobalUnreadCount] = useState(null);
 
   const [busyAlertIds, setBusyAlertIds] = useState(() => new Set());
   const [markingAll, setMarkingAll] = useState(false);
 
   const unreadControllerRef = useRef(null);
+  const filterKeyRef = useRef('');
+  const inFlightCountRef = useRef(0);
+  const pendingSyncRef = useRef(false);
+  const pendingClampPageRef = useRef(false);
+  filterKeyRef.current = `${childId}:${isRead}:${page}`;
+
+  const selectedChild = useMemo(
+    () => childrenList.find((c) => String(c.id) === String(childId)) || null,
+    [childrenList, childId]
+  );
 
   const syncGlobalUnread = useCallback(async () => {
     unreadControllerRef.current?.abort();
@@ -49,7 +62,9 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
         signal: controller.signal,
       });
       if (!controller.signal.aborted) {
-        onUnreadCountChange?.(res.pagination?.total ?? 0);
+        const totalUnread = res.pagination?.total ?? 0;
+        setGlobalUnreadCount(totalUnread);
+        onUnreadCountChange?.(totalUnread);
       }
     } catch {
       // Non-blocking badge sync
@@ -70,7 +85,9 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
 
   const {
     data: alertsState,
+    setData: setAlertsState,
     loading,
+    refreshing,
     error,
     setError,
     reload,
@@ -99,12 +116,13 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
       }
 
       if (!childId && isRead === 'false') {
+        setGlobalUnreadCount(nextPag.total);
         onUnreadCountChange?.(nextPag.total);
       }
 
       return { items, pagination: nextPag };
     },
-    [childId, isRead, page, reloadTick, onUnreadCountChange],
+    [childId, isRead, page, onUnreadCountChange],
     {
       initialData: INITIAL_ALERTS_STATE,
       fallbackError: 'Không tải được danh sách cảnh báo.',
@@ -113,20 +131,95 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
 
   const { items: alerts, pagination } = alertsState;
 
+  const hasUnreadInScope = useMemo(() => {
+    if (isRead === 'false') {
+      return (pagination.total || 0) > 0 || alerts.some((a) => !a.is_read);
+    }
+    if (globalUnreadCount === 0) return false;
+    if (!childId) {
+      if (globalUnreadCount !== null) return globalUnreadCount > 0;
+      return alerts.some((a) => !a.is_read);
+    }
+    if (isRead === '' && (pagination.pages || 0) <= 1) {
+      return alerts.some((a) => !a.is_read);
+    }
+    return globalUnreadCount === null ? true : globalUnreadCount > 0;
+  }, [isRead, pagination.total, pagination.pages, alerts, globalUnreadCount, childId]);
+
   async function handleMarkRead(alertId) {
+    const activeFilterKey = filterKeyRef.current;
+    const filterIsUnread = isRead === 'false';
+    const targetIndex = alerts.findIndex((a) => a.id === alertId);
+    const targetAlert = targetIndex >= 0 ? alerts[targetIndex] : null;
+    const remainingUnreadOnPage = alerts.filter((a) => !a.is_read && a.id !== alertId).length;
+    const willEmptyTailPage = filterIsUnread && page > 1 && remainingUnreadOnPage === 0;
+
+    inFlightCountRef.current += 1;
     setError('');
     setBusyAlertIds((prev) => {
       const next = new Set(prev);
       next.add(alertId);
       return next;
     });
+
+    // Keep last item mounted while clamping page > 1 so empty state never flashes
+    if (filterIsUnread && !willEmptyTailPage) {
+      setAlertsState((prev) => ({
+        items: prev.items.filter((a) => a.id !== alertId),
+        pagination: {
+          ...prev.pagination,
+          total: Math.max(0, (prev.pagination.total || 0) - 1),
+        },
+      }));
+    } else {
+      setAlertsState((prev) => ({
+        items: prev.items.map((a) => (a.id === alertId ? { ...a, is_read: true } : a)),
+        pagination: filterIsUnread
+          ? {
+              ...prev.pagination,
+              total: Math.max(0, (prev.pagination.total || 0) - 1),
+            }
+          : prev.pagination,
+      }));
+    }
+
+    setGlobalUnreadCount((prev) => (prev === null ? null : Math.max(0, prev - 1)));
+
     try {
       await api.markAlertRead(alertId);
-      setReloadTick((t) => t + 1);
-      if (childId || isRead !== 'false') {
-        syncGlobalUnread();
+      pendingSyncRef.current = true;
+      if (willEmptyTailPage) {
+        pendingClampPageRef.current = true;
       }
+      showToast('Đã đánh dấu cảnh báo đã đọc.', 'success');
     } catch (err) {
+      setGlobalUnreadCount((prev) => (prev === null ? null : prev + 1));
+      if (filterKeyRef.current === activeFilterKey) {
+        if (filterIsUnread && !willEmptyTailPage && targetAlert) {
+          setAlertsState((prev) => {
+            if (prev.items.some((a) => a.id === alertId)) return prev;
+            const nextItems = [...prev.items];
+            nextItems.splice(Math.min(targetIndex, nextItems.length), 0, targetAlert);
+            return {
+              items: nextItems,
+              pagination: {
+                ...prev.pagination,
+                total: (prev.pagination.total || 0) + 1,
+              },
+            };
+          });
+        } else {
+          setAlertsState((prev) => ({
+            items: prev.items.map((a) => (a.id === alertId ? { ...a, is_read: false } : a)),
+            pagination: filterIsUnread
+              ? {
+                  ...prev.pagination,
+                  total: (prev.pagination.total || 0) + 1,
+                }
+              : prev.pagination,
+          }));
+        }
+      }
       setError(formatApiError(err, 'Không đánh dấu đã đọc được.'));
     } finally {
       setBusyAlertIds((prev) => {
@@ -135,6 +228,18 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
         next.delete(alertId);
         return next;
       });
+      inFlightCountRef.current = Math.max(0, inFlightCountRef.current - 1);
+      if (inFlightCountRef.current === 0 && pendingSyncRef.current) {
+        const shouldClamp = pendingClampPageRef.current;
+        pendingSyncRef.current = false;
+        pendingClampPageRef.current = false;
+        syncGlobalUnread();
+        if (shouldClamp && page > 1) {
+          setPage((p) => Math.max(1, p - 1));
+        } else {
+          reload({ silent: true });
+        }
+      }
     }
   }
 
@@ -142,15 +247,26 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
     setMarkingAll(true);
     setError('');
     const targetChildId = childId;
+    const targetChildName = selectedChild?.display_name || '';
     try {
       await api.markAllAlertsRead(targetChildId || undefined);
       if (!targetChildId) {
+        setGlobalUnreadCount(0);
         onUnreadCountChange?.(0);
       } else {
         syncGlobalUnread();
       }
-      setPage(1);
-      setReloadTick((t) => t + 1);
+      showToast(
+        targetChildName
+          ? `Đã đánh dấu tất cả cảnh báo của ${targetChildName} là đã đọc.`
+          : 'Đã đánh dấu tất cả cảnh báo là đã đọc.',
+        'success'
+      );
+      if (page !== 1) {
+        setPage(1);
+      } else {
+        await reload();
+      }
     } catch (err) {
       setError(formatApiError(err, 'Không cập nhật được tất cả cảnh báo.'));
     } finally {
@@ -158,54 +274,64 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
     }
   }
 
+  const readAllLabel = markingAll
+    ? 'Đang cập nhật...'
+    : selectedChild
+      ? `Đánh dấu tất cả đã đọc (${selectedChild.display_name})`
+      : 'Đánh dấu tất cả đã đọc';
+
   return (
     <div className="kds-alerts">
       <div className="kds-page-header">
         <div>
           <h1 className="kds-page-header__title">Cảnh báo</h1>
           <p className="kds-page-header__subtitle">
-            Tổng cộng <strong className="kds-alerts__count kds-num">{pagination.total}</strong>{' '}
-            cảnh báo khớp bộ lọc.
+            <strong className="kds-alerts__count kds-num">{pagination.total}</strong> cảnh báo
+            {selectedChild ? ` của ${selectedChild.display_name}` : ''}
           </p>
         </div>
         <div className="kds-page-header__actions">
-          <Button variant="primary" onClick={handleReadAll} disabled={markingAll}>
+          <Button
+            variant="primary"
+            className="kds-alerts__read-all-btn"
+            onClick={handleReadAll}
+            disabled={markingAll || loading || !hasUnreadInScope}
+          >
             <Icon name="check-circle" size={16} />
-            {markingAll ? 'Đang cập nhật...' : 'Đánh dấu tất cả đã đọc'}
+            <span className="kds-alerts__read-all-label">{readAllLabel}</span>
           </Button>
         </div>
       </div>
 
       <ErrorBanner message={error} onRetry={reload} className="kds-alerts__error" />
 
-      <section className="kds-alerts__ledger" aria-label="Sổ nhật ký cảnh báo">
+      <section className="kds-alerts__ledger" aria-label="Danh sách cảnh báo">
         <div className="kds-alerts__toolbar">
-          <div className="kds-alerts__tabs" role="group" aria-label="Lọc trạng thái đọc">
-            {READ_TABS.map((tab) => (
-              <button
-                key={tab.label}
-                type="button"
-                aria-pressed={isRead === tab.value}
-                className={`kds-alerts__tab ${isRead === tab.value ? 'kds-alerts__tab--active' : ''}`}
-                onClick={() => {
-                  setIsRead(tab.value);
-                  setPage(1);
-                }}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            options={READ_TABS}
+            value={isRead}
+            onChange={(val) => {
+              setIsRead(val);
+              setPage(1);
+            }}
+            ariaLabel="Lọc trạng thái đọc"
+            className="kds-alerts__tabs"
+            itemClassName="kds-alerts__tab"
+            activeItemClassName="kds-alerts__tab--active"
+          />
 
-          <ChildSelect
-            ariaLabel="Lọc theo trẻ"
-            className="kds-alerts__select"
+          <ChildMenu
             childrenList={childrenList}
             value={childId}
             onChange={(val) => {
               setChildId(val);
               setPage(1);
             }}
+            allowEmpty
+            emptyLabel="Tất cả hồ sơ trẻ"
+            ariaLabel="Lọc theo trẻ"
+            className="kds-alerts__select"
+            align="right"
           />
         </div>
 
@@ -216,7 +342,7 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
             </div>
           </div>
         ) : alerts.length === 0 ? (
-          <div className="kds-alerts__pad">
+          <div className={`kds-alerts__pad ${refreshing ? 'kds-refreshing' : ''}`.trim()}>
             <div className="kds-empty">
               <span className="kds-empty__icon" aria-hidden="true">
                 <Icon name="check-circle" size={18} />
@@ -226,7 +352,7 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
           </div>
         ) : (
           <>
-            <ul className="kds-alerts__list">
+            <ul className={`kds-alerts__list ${refreshing ? 'kds-refreshing' : ''}`.trim()}>
               {alerts.map((alert) => {
                 const isBusy = busyAlertIds.has(alert.id);
                 return (
@@ -267,7 +393,7 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
                 >
                   Trang trước
                 </Button>
-                <span className="kds-mono kds-alerts__page-info">
+                <span className="kds-num kds-alerts__page-info">
                   Trang {pagination.page} / {pagination.pages}
                 </span>
                 <Button

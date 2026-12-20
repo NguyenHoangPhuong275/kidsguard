@@ -1,22 +1,62 @@
 .kds-shell {
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  display: flex;
+  align-items: flex-start;
+  background-color: var(--kds-bg);
+  overflow-x: clip;
+}
+
+/* Whisper-subtle fixed radial mist so frosted glass rail and topbar refract depth */
+.kds-shell__mist {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(680px 440px at 6% -6%, rgba(37, 99, 235, 0.052), transparent 72%),
+    radial-gradient(560px 420px at 94% 2%, rgba(16, 185, 129, 0.036), transparent 72%),
+    radial-gradient(520px 360px at 78% -4%, rgba(79, 70, 229, 0.034), transparent 70%);
+}
+
+.kds-shell__main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background-color: var(--kds-canvas);
-  overflow-x: clip;
+  padding: 0;
 }
 
 .kds-shell__content {
   width: 100%;
   min-width: 0;
-  max-width: 1280px;
+  max-width: 1208px;
   margin: 0 auto;
-  padding: 24px 32px 48px;
+  padding: 20px 24px 44px;
   flex: 1;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1200px) {
   .kds-shell__content {
-    padding: 16px 16px 40px;
+    padding: 16px 18px 38px;
+  }
+}
+
+@media (max-width: 1040px) {
+  .kds-shell {
+    display: block;
+  }
+
+  .kds-shell__content {
+    padding: 16px 16px 38px;
+  }
+}
+
+@media (max-width: 480px) {
+  .kds-shell__content {
+    padding: 14px 12px 32px;
   }
 }

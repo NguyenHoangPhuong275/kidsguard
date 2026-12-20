@@ -1,11 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api, formatApiError } from '../../api/client.js';
 import { ISO_WEEKDAYS, RULE_TYPE_LABELS } from '../../utils/format.js';
 import { Button } from '../ui/Button.jsx';
 import { ChildSelect } from '../ui/ChildSelect.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
+import { SelectMenu } from '../ui/SelectMenu.jsx';
 
 const PACKAGE_RE = /^[a-zA-Z0-9._-]+$/;
+
+const RULE_TYPE_OPTIONS = Object.entries(RULE_TYPE_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));
 
 function isAppRuleType(type) {
   return type === 'app_block' || type === 'app_limit';
@@ -56,7 +62,7 @@ function validateAndBuildRuleInput(form, isEditing) {
     targetPackage = form.target_package.trim();
     if (!targetPackage || targetPackage.length > 200 || !PACKAGE_RE.test(targetPackage)) {
       return {
-        error: 'Tên gói ứng dụng là bắt buộc và chỉ gồm chữ, số, dấu chấm, gạch ngang, gạch dưới.',
+        error: 'Mã gói ứng dụng không được để trống và chỉ gồm chữ, số, dấu chấm, gạch ngang, gạch dưới.',
       };
     }
   }
@@ -93,16 +99,21 @@ function validateAndBuildRuleInput(form, isEditing) {
 }
 
 export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList, onClose, onSaved }) {
+  const formKey = open
+    ? `open:${editingRule ? `edit:${editingRule.id}` : `new:${defaultChildId || ''}`}`
+    : 'closed';
+  const [prevKey, setPrevKey] = useState(formKey);
   const [form, setForm] = useState(() => createInitialForm(editingRule, defaultChildId));
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
+  if (formKey !== prevKey) {
+    setPrevKey(formKey);
     if (open) {
       setForm(createInitialForm(editingRule, defaultChildId));
       setFormError('');
     }
-  }, [open, editingRule, defaultChildId]);
+  }
 
   function toggleDay(dayValue) {
     setForm((prev) => {
@@ -112,6 +123,7 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
         : [...prev.days, dayValue].sort((a, b) => a - b);
       return { ...prev, days: next };
     });
+    if (formError) setFormError('');
   }
 
   async function handleSubmit(e) {
@@ -139,7 +151,7 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
           enabled: form.enabled,
         });
       }
-      await onSaved?.();
+      await onSaved?.({ isEdit: Boolean(editingRule), type: form.type });
       setSaving(false);
       onClose();
     } catch (err) {
@@ -169,7 +181,7 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
         </>
       }
     >
-      <form id="kds-rule-form" className="kds-form-grid" onSubmit={handleSubmit}>
+      <form id="kds-rule-form" className="kds-form-grid" onSubmit={handleSubmit} noValidate>
         {formError && (
           <div className="kds-banner kds-banner--error kds-form-grid__full" role="alert">
             {formError}
@@ -187,7 +199,10 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
             emptyLabel="Chọn trẻ..."
             required
             disabled={Boolean(editingRule)}
-            onChange={(val) => setForm({ ...form, child_id: val })}
+            onChange={(val) => {
+              setForm((prev) => ({ ...prev, child_id: val }));
+              if (formError) setFormError('');
+            }}
           />
         </div>
 
@@ -195,28 +210,22 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
           <label className="kds-field__label" htmlFor="kds-rule-type">
             Loại quy tắc *
           </label>
-          <select
+          <SelectMenu
             id="kds-rule-type"
-            className="kds-select"
-            disabled={Boolean(editingRule)}
             value={form.type}
-            onChange={(e) => {
-              setForm({ ...form, type: e.target.value });
+            options={RULE_TYPE_OPTIONS}
+            disabled={Boolean(editingRule)}
+            onChange={(val) => {
+              setForm((prev) => ({ ...prev, type: val }));
               setFormError('');
             }}
-          >
-            {Object.entries(RULE_TYPE_LABELS).map(([val, label]) => (
-              <option key={val} value={val}>
-                {label}
-              </option>
-            ))}
-          </select>
+          />
         </div>
 
         {isAppRule && (
           <div className="kds-field kds-form-grid__full">
             <label className="kds-field__label" htmlFor="kds-rule-pkg">
-              Tên gói ứng dụng (target_package) *
+              Mã gói ứng dụng Android *
             </label>
             <input
               id="kds-rule-pkg"
@@ -226,19 +235,20 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
               pattern={'[a-zA-Z0-9._\\-]+'}
               disabled={Boolean(editingRule)}
               value={form.target_package}
-              onChange={(e) => setForm({ ...form, target_package: e.target.value })}
+              onChange={(e) => {
+                setForm((prev) => ({ ...prev, target_package: e.target.value }));
+                if (formError) setFormError('');
+              }}
               placeholder="com.google.android.youtube"
             />
             {editingRule ? (
               <span className="kds-field__hint">
-                Tên gói cố định sau khi tạo để giữ toàn vẹn lịch sử cảnh báo; xóa và tạo quy tắc mới
-                nếu muốn đổi ứng dụng.
+                Cố định sau khi tạo; xóa và tạo mới nếu muốn đổi ứng dụng.
               </span>
             ) : (
               form.type === 'app_block' && (
                 <span className="kds-field__hint">
-                  Tạo cảnh báo ngay khi ứng dụng này có thời gian sử dụng trong ngày (chưa chặn thiết
-                  bị).
+                  Gửi cảnh báo ngay khi trẻ mở ứng dụng này.
                 </span>
               )
             )}
@@ -256,9 +266,12 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
               min={1}
               max={1440}
               required
-              className="kds-input kds-mono"
+              className="kds-input kds-num"
               value={form.minutes}
-              onChange={(e) => setForm({ ...form, minutes: e.target.value })}
+              onChange={(e) => {
+                setForm((prev) => ({ ...prev, minutes: e.target.value }));
+                if (formError) setFormError('');
+              }}
             />
           </div>
         )}
@@ -266,33 +279,38 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
         {isScheduleRule && (
           <>
             <div className="kds-banner kds-banner--warn kds-form-grid__full">
-              Lịch giờ ngủ / giờ học chỉ lưu tham chiếu ở MVP. Cảnh báo theo khung giờ sẽ bổ sung
-              khi có dữ liệu theo giờ/phiên sử dụng ở Phase 2+.
+              Lịch giờ ngủ/học chỉ lưu làm mốc tham chiếu (chưa tự động gửi cảnh báo).
             </div>
             <div className="kds-field">
               <label className="kds-field__label" htmlFor="kds-rule-start">
-                Giờ bắt đầu (HH:MM) *
+                Giờ bắt đầu *
               </label>
               <input
                 id="kds-rule-start"
                 type="time"
                 required
-                className="kds-input kds-mono"
+                className="kds-input kds-num"
                 value={form.start}
-                onChange={(e) => setForm({ ...form, start: e.target.value })}
+                onChange={(e) => {
+                  setForm((prev) => ({ ...prev, start: e.target.value }));
+                  if (formError) setFormError('');
+                }}
               />
             </div>
             <div className="kds-field">
               <label className="kds-field__label" htmlFor="kds-rule-end">
-                Giờ kết thúc (HH:MM) *
+                Giờ kết thúc *
               </label>
               <input
                 id="kds-rule-end"
                 type="time"
                 required
-                className="kds-input kds-mono"
+                className="kds-input kds-num"
                 value={form.end}
-                onChange={(e) => setForm({ ...form, end: e.target.value })}
+                onChange={(e) => {
+                  setForm((prev) => ({ ...prev, end: e.target.value }));
+                  if (formError) setFormError('');
+                }}
               />
             </div>
           </>
@@ -300,7 +318,7 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
 
         {(form.type === 'daily_limit' || isScheduleRule) && (
           <fieldset className="kds-fieldset kds-field kds-form-grid__full">
-            <legend className="kds-field__label">Ngày áp dụng (ISO: T2–CN) *</legend>
+            <legend className="kds-field__label">Ngày áp dụng (T2–CN) *</legend>
             <div className="kds-rules__days">
               {ISO_WEEKDAYS.map((w) => {
                 const active = form.days.includes(w.value);
@@ -308,7 +326,7 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
                   <button
                     key={w.value}
                     type="button"
-                    className={`kds-rules__day-btn ${active ? 'kds-rules__day-btn--active' : ''}`}
+                    className={`kds-rules__day-btn kds-num ${active ? 'kds-rules__day-btn--active' : ''}`}
                     onClick={() => toggleDay(w.value)}
                     aria-pressed={active}
                     aria-label={w.label}
@@ -327,7 +345,7 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
               type="checkbox"
               className="kds-checkbox"
               checked={form.enabled}
-              onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
+              onChange={(e) => setForm((prev) => ({ ...prev, enabled: e.target.checked }))}
             />
             <span>Bật quy tắc ngay sau khi lưu</span>
           </label>

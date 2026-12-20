@@ -54,11 +54,10 @@ export function QuotaBullet({
   const limitPct = Math.max(2, Math.min(99, (1 / domainMax) * 100));
   const usedPct = Math.max(0, Math.min(100, (ratio / domainMax) * 100));
   const isOver = ratio > 1;
-  const baseTone =
-    ratio >= WARN_RATIO_THRESHOLD && ratio <= 1 ? 'warn' : 'base';
+  const baseTone = ratio >= WARN_RATIO_THRESHOLD && ratio <= 1 ? 'warn' : 'base';
 
   const basePct = isOver ? limitPct : usedPct;
-  const excessPct = isOver ? Math.max(1, usedPct - limitPct) : 0;
+  const excessPct = isOver ? Math.max(0.5, usedPct - limitPct) : 0;
 
   let labelAlignClass = 'kds-bullet__label--center';
   let labelStyle = { left: `${limitPct.toFixed(2)}%` };
@@ -69,6 +68,8 @@ export function QuotaBullet({
     labelAlignClass = 'kds-bullet__label--end';
     labelStyle = { right: '0%' };
   }
+
+  const baseSplitClass = isOver ? 'kds-bullet__fill--split-left' : '';
 
   return (
     <div
@@ -84,7 +85,7 @@ export function QuotaBullet({
         <div className="kds-bullet__track">
           {basePct > 0 && (
             <span
-              className={`kds-bullet__fill kds-bullet__fill--${baseTone}`}
+              className={`kds-bullet__fill kds-bullet__fill--${baseTone} ${baseSplitClass}`.trim()}
               style={{ width: `${basePct.toFixed(2)}%` }}
             />
           )}
@@ -93,7 +94,7 @@ export function QuotaBullet({
               className="kds-bullet__fill kds-bullet__fill--excess"
               style={{
                 left: `calc(${limitPct.toFixed(2)}% + 2px)`,
-                width: `calc(${excessPct.toFixed(2)}% - 2px)`,
+                width: `max(4px, calc(${excessPct.toFixed(2)}% - 2px))`,
               }}
             />
           )}

@@ -1,113 +1,123 @@
-/* KidsGuard v4 Design Tokens — Warm Archival Paper & Prussian Blueprint Ink
- * Strict rules: 100% flat surfaces (no gloss, no blur, no card shadows),
- * Swiss editorial clarity, 44px minimum control height, max font-weight 600,
- * WCAG 2.1 AA/AAA verified contrast ratios.
+/* KidsGuard v6 Design Tokens — Luminous Bento & Frosted Tactile Light
+ * Modern light SaaS aesthetic: cool luminous canvas, translucent glass chrome,
+ * 4-tier Slate ink, vibrant-calm Cobalt-Indigo brand with Emerald/Amber/Rose
+ * semantics, multi-layer ambient shadows, 44px controls, max font-weight 600.
  */
 :root {
   color-scheme: light;
 
-  /* 1. Warm Archival Paper Surfaces */
-  --kds-canvas: #f6f5f0;
-  --kds-surface-1: #ffffff;
-  --kds-surface-2: #efece5;
-  --kds-inset: #faf9f6;
-  --kds-subtle-band: #faf9f6;
-  --kds-unread-bg: #f4f7fa;
-  --kds-row-hover: #f5f4ef;
+  /* 1. Luminous Canvas, Surfaces & Frosted Glass */
+  --kds-bg: #f4f6fa;
+  --kds-surface: #ffffff;
+  --kds-surface-2: #f1f5f9;
+  --kds-surface-3: #e2e8f0;
+  --kds-glass-bg: rgba(255, 255, 255, 0.80);
+  --kds-glass-popover: rgba(255, 255, 255, 0.94);
+  --kds-glass-blur: blur(18px) saturate(170%);
+  --kds-inset: #f8fafc;
+  --kds-subtle-band: #f8fafc;
+  --kds-unread-bg: #f0f6ff;
+  --kds-row-hover: #f8fafc;
 
-  /* 2. Architectural Hairline Borders & Control Strokes */
-  --kds-border-subtle: rgba(28, 27, 24, 0.08);
-  --kds-border-default: rgba(28, 27, 24, 0.13);
-  --kds-border-strong: rgba(28, 27, 24, 0.24);
-  --kds-control-border: #87837a;
-  --kds-control-border-hover: #54514b;
-  --kds-focus-ring: #1d4e78;
+  /* Compatibility surface alias */
+  --kds-surface-1: var(--kds-surface);
 
-  /* 3. Four-Tier Editorial Ink Hierarchy (WCAG AA/AAA verified) */
-  --kds-ink-primary: #1c1b18;
-  --kds-ink-secondary: #47453f;
-  --kds-ink-tertiary: #605d56;
-  --kds-ink-muted: #736f66;
+  /* 2. Translucent Borders & Control Strokes */
+  --kds-border: rgba(15, 23, 42, 0.075);
+  --kds-border-subtle: rgba(15, 23, 42, 0.05);
+  --kds-border-strong: rgba(15, 23, 42, 0.14);
+  --kds-control-border: rgba(15, 23, 42, 0.14);
+  --kds-control-border-hover: rgba(15, 23, 42, 0.24);
+  --kds-focus-ring: rgba(37, 99, 235, 0.42);
 
-  /* 4. Primary CTA & Prussian Blueprint Brand */
-  --kds-accent: #1c1b18;
-  --kds-accent-hover: #2e2d28;
+  /* 3. Four-Tier Slate Ink Hierarchy (WCAG AA/AAA) */
+  --kds-ink: #0f172a;
+  --kds-ink-2: #334155;
+  --kds-ink-3: #64748b;
+  --kds-ink-muted: #94a3b8;
+
+  /* Compatibility ink aliases */
+  --kds-ink-primary: var(--kds-ink);
+  --kds-ink-secondary: var(--kds-ink-2);
+  --kds-ink-tertiary: var(--kds-ink-3);
+
+  /* 4. Vibrant-Calm Cobalt-Indigo Brand Palette */
+  --kds-accent: #2563eb;
+  --kds-accent-hover: #1d4ed8;
+  --kds-accent-grad: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
   --kds-accent-ink: #ffffff;
+  --kds-accent-text: #1d4ed8;
+  --kds-accent-badge-ink: #1d4ed8;
+  --kds-accent-soft: #eff6ff;
+  --kds-accent-border: rgba(37, 99, 235, 0.20);
+  --kds-accent-glow: rgba(37, 99, 235, 0.08);
 
-  --kds-brand: #1d4e78;
-  --kds-brand-hover: #163d5e;
+  /* 5. Semantic Palette (Emerald Safe, Amber Warn, Rose-Coral Danger) */
+  --kds-safe: #10b981;
+  --kds-safe-ink: #047857;
+  --kds-safe-soft: #ecfdf5;
+  --kds-safe-border: rgba(16, 185, 129, 0.24);
 
-  --kds-accent-text: #1d4e78;
-  --kds-accent-badge-ink: #1d4e78;
-  --kds-accent-soft: #eef4f9;
-  --kds-accent-border: #c5d7e8;
+  --kds-warn: #f59e0b;
+  --kds-warn-ink: #b45309;
+  --kds-warn-soft: #fffbeb;
+  --kds-warn-border: rgba(245, 158, 11, 0.28);
+  --kds-warn-text: var(--kds-warn-ink);
 
-  /* 5. Restrained Semantic Palette (WCAG AA/AAA verified) */
-  --kds-ok-text: #1f543d;
-  --kds-ok-soft: #eff6f2;
-  --kds-ok-border: #c7dfd2;
-
-  --kds-warn: #9a5b13;
-  --kds-warn-text: #7d480d;
-  --kds-warn-soft: #faf4e8;
-  --kds-warn-border: #e8d5b3;
-
-  --kds-danger: #b4322a;
-  --kds-danger-solid: #b4322a;
-  --kds-danger-solid-hover: #96261f;
-  --kds-danger-hover: #96261f;
-  --kds-danger-text: #8f241e;
-  --kds-danger-soft: #fbf1f0;
-  --kds-danger-soft-hover: #f5e2e0;
-  --kds-danger-border: #e8c5c1;
+  --kds-danger: #e11d48;
+  --kds-danger-ink: #be123c;
+  --kds-danger-soft: #fff1f2;
+  --kds-danger-soft-hover: #ffe4e6;
+  --kds-danger-border: rgba(225, 29, 72, 0.24);
+  --kds-danger-text: var(--kds-danger-ink);
 
   /* 6. Chart & Quota Telemetry Tokens */
-  --kds-chart-base: #5b7894;
-  --kds-chart-base-bar: #476887;
-  --kds-chart-base-active: #1d4e78;
-  --kds-chart-excess: #b4322a;
-  --kds-chart-excess-active: #8f241e;
-  --kds-chart-excess-ink: #8f241e;
-  --kds-chart-excess-soft: #fbf1f0;
-  --kds-chart-excess-bd: #e8c5c1;
-  --kds-chart-limit-bar: #9a5b13;
-  --kds-chart-track: #efece5;
-  --kds-chart-grid: rgba(28, 27, 24, 0.08);
-  --kds-chart-baseline: rgba(28, 27, 24, 0.18);
-  --kds-chart-col-hover: rgba(28, 27, 24, 0.03);
-  --kds-chart-col-selected: rgba(29, 78, 120, 0.07);
+  --kds-chart-base: #3b82f6;
+  --kds-chart-base-bar: #2563eb;
+  --kds-chart-base-active: #1d4ed8;
+  --kds-chart-excess: #e11d48;
+  --kds-chart-excess-active: #be123c;
+  --kds-chart-excess-ink: #be123c;
+  --kds-chart-excess-soft: #fff1f2;
+  --kds-chart-excess-bd: rgba(225, 29, 72, 0.24);
+  --kds-chart-limit-bar: #d97706;
+  --kds-chart-track: #e2e8f0;
+  --kds-chart-grid: rgba(15, 23, 42, 0.06);
+  --kds-chart-baseline: rgba(15, 23, 42, 0.14);
+  --kds-chart-col-hover: rgba(37, 99, 235, 0.03);
+  --kds-chart-col-selected: rgba(37, 99, 235, 0.06);
 
-  /* 7. 5-Step Prussian Editorial Heatmap */
-  --kds-heat-0: #efece5;
-  --kds-heat-1: #d8e4ee;
-  --kds-heat-2: #a6c1d9;
-  --kds-heat-3: #4e789e;
-  --kds-heat-4: #1d4e78;
+  /* 7. 5-Step Vibrant Cobalt Heatmap */
+  --kds-heat-0: #f1f5f9;
+  --kds-heat-1: #dbeafe;
+  --kds-heat-2: #93c5fd;
+  --kds-heat-3: #3b82f6;
+  --kds-heat-4: #1d4ed8;
 
-  /* 8. 6 Quiet Mineral Avatar Tones */
-  --kds-avatar-0-bg: #ebe8e0;
-  --kds-avatar-0-ink: #2f2d28;
-  --kds-avatar-0-bd: #d9d5c9;
+  /* 8. 6 Soft Luminous Avatar Tones */
+  --kds-avatar-0-bg: #eff6ff;
+  --kds-avatar-0-ink: #1d4ed8;
+  --kds-avatar-0-bd: rgba(37, 99, 235, 0.18);
 
-  --kds-avatar-1-bg: #e5edf4;
-  --kds-avatar-1-ink: #1a3f5f;
-  --kds-avatar-1-bd: #c9d8e6;
+  --kds-avatar-1-bg: #eef2ff;
+  --kds-avatar-1-ink: #4338ca;
+  --kds-avatar-1-bd: rgba(79, 70, 229, 0.18);
 
-  --kds-avatar-2-bg: #e5eee8;
-  --kds-avatar-2-ink: #1f4735;
-  --kds-avatar-2-bd: #cadbd0;
+  --kds-avatar-2-bg: #ecfdf5;
+  --kds-avatar-2-ink: #047857;
+  --kds-avatar-2-bd: rgba(16, 185, 129, 0.20);
 
-  --kds-avatar-3-bg: #f2eae0;
-  --kds-avatar-3-ink: #573b1c;
-  --kds-avatar-3-bd: #dfd1c0;
+  --kds-avatar-3-bg: #fffbeb;
+  --kds-avatar-3-ink: #b45309;
+  --kds-avatar-3-bd: rgba(245, 158, 11, 0.22);
 
-  --kds-avatar-4-bg: #f3e7e4;
-  --kds-avatar-4-ink: #662922;
-  --kds-avatar-4-bd: #e1ccc7;
+  --kds-avatar-4-bg: #fff1f2;
+  --kds-avatar-4-ink: #be123c;
+  --kds-avatar-4-bd: rgba(225, 29, 72, 0.20);
 
-  --kds-avatar-5-bg: #eceaf0;
-  --kds-avatar-5-ink: #3e3552;
-  --kds-avatar-5-bd: #d7d3e0;
+  --kds-avatar-5-bg: #f5f3ff;
+  --kds-avatar-5-ink: #6d28d9;
+  --kds-avatar-5-bd: rgba(124, 58, 237, 0.18);
 
   /* 9. Typography */
   --kds-font-sans: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -121,16 +131,37 @@
   --kds-space-6: 24px;
   --kds-space-7: 28px;
 
-  /* 11. Architectural Radii */
-  --kds-radius-xs: 4px;
-  --kds-radius-tag: 5px;
-  --kds-radius-sm: 6px;
-  --kds-radius-control: 7px;
-  --kds-radius-md: 8px;
-  --kds-radius-card: 12px;
+  /* 11. Organic Radii */
+  --kds-radius-xs: 6px;
+  --kds-radius-sm: 10px;
+  --kds-radius-md: 12px;
+  --kds-radius-lg: 18px;
+  --kds-radius-xl: 22px;
   --kds-radius-pill: 9999px;
 
-  /* 12. Layout & Shadows */
+  /* 12. Layout & Multi-Layer Soft Shadows */
   --kds-control-height: 44px;
-  --kds-shadow-modal: 0 16px 36px rgba(28, 27, 24, 0.14);
+  --kds-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.035), 0 4px 14px -4px rgba(15, 23, 42, 0.04);
+  --kds-shadow-card-hover: 0 2px 6px rgba(15, 23, 42, 0.045), 0 8px 20px -6px rgba(15, 23, 42, 0.07);
+  --kds-shadow-control: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --kds-shadow-popover: 0 4px 10px rgba(15, 23, 42, 0.06), 0 14px 30px -8px rgba(15, 23, 42, 0.11);
+  --kds-shadow-modal: 0 6px 20px rgba(15, 23, 42, 0.08), 0 22px 48px -12px rgba(15, 23, 42, 0.16);
+  --kds-shadow-toast: 0 4px 14px rgba(15, 23, 42, 0.07), 0 12px 26px -8px rgba(15, 23, 42, 0.11);
+
+  /* 13. Unified Z-Index Layers */
+  --kds-z-header: 30;
+  --kds-z-sidebar: 40;
+  --kds-z-drawer: 60;
+  --kds-z-dialog: 100;
+  --kds-z-popover: 140;
+  --kds-z-toast: 180;
+
+  /* 14. Calm Motion Tokens */
+  --kds-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --kds-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --kds-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --kds-ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --kds-dur-fast: 140ms;
+  --kds-dur-base: 200ms;
+  --kds-dur-smooth: 260ms;
 }

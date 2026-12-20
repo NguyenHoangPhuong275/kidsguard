@@ -1,20 +1,16 @@
 import { useMemo, useState } from 'react';
 import '../../styles/components/app-ranking.css';
 import { formatDuration } from '../../utils/format.js';
-import { getMonogram } from '../ui/Avatar.jsx';
+import { Avatar } from '../ui/Avatar.jsx';
 import { Badge } from '../ui/Badge.jsx';
 import { Icon } from '../ui/Icon.jsx';
-
-const BAR_VIEW_W = 100;
-const BAR_H = 7;
-const SEAM_GAP = 0.6;
 
 function getAppStatusTag(app, isOverAppLimit) {
   if (app.is_watched) {
     return { label: 'Cần cảnh báo', tone: 'danger' };
   }
   if (isOverAppLimit) {
-    return { label: `Vượt ${app.limit_minutes}p`, tone: 'warn' };
+    return { label: `Vượt ${app.limit_minutes}p`, tone: 'danger' };
   }
   if (app.limit_minutes) {
     return { label: `Hạn ${app.limit_minutes}p`, tone: 'neutral' };
@@ -44,9 +40,8 @@ export function AppRanking({ apps = [], totalSeconds = null }) {
     const rows = apps.map((app) => {
       appsMap.set(app.package_name, app);
       const secs = Number(app.foreground_seconds) || 0;
-      const barW = secs > 0 ? Math.max(1.5, (secs / maxSeconds) * BAR_VIEW_W) : 0;
+      const barPct = secs > 0 ? Math.max(2, (secs / maxSeconds) * 100) : 0;
       const label = String(app.app_name || app.package_name || '');
-      const monogram = getMonogram(label);
       const limitSecs = app.limit_minutes ? Number(app.limit_minutes) * 60 : 0;
       const isOverAppLimit = Boolean(limitSecs > 0 && secs > limitSecs);
       const tag = getAppStatusTag(app, isOverAppLimit);
@@ -59,31 +54,24 @@ export function AppRanking({ apps = [], totalSeconds = null }) {
             ? Math.round((secs / denomSeconds) * 100)
             : 0;
 
-      const splitAtLimit = !app.is_watched && isOverAppLimit && barW > 0;
-      const limitW = splitAtLimit
-        ? Math.min(barW, Math.max(1.5, (limitSecs / maxSeconds) * BAR_VIEW_W))
+      const splitAtLimit = !app.is_watched && isOverAppLimit && barPct > 0;
+      const limitPct = splitAtLimit
+        ? Math.min(barPct, Math.max(2, (limitSecs / maxSeconds) * 100))
         : 0;
-      const excessX = limitW + SEAM_GAP;
-      const maxExcessAvail = Math.max(0, BAR_VIEW_W - limitW - SEAM_GAP);
-      const excessW =
-        splitAtLimit && maxExcessAvail >= 0.8
-          ? Math.min(maxExcessAvail, Math.max(0.8, barW - limitW - SEAM_GAP))
-          : 0;
+      const excessPct = splitAtLimit ? Math.max(1, barPct - limitPct) : 0;
 
       return {
         app,
         pkg: app.package_name,
         label,
-        monogram,
         durationLabel,
         ariaLabel: `${label}: ${durationLabel}, ${app.launch_count} lượt mở`,
         tag,
         sharePct,
-        barW,
+        barPct,
         splitAtLimit,
-        limitW,
-        excessX,
-        excessW,
+        limitPct,
+        excessPct,
       };
     });
 
@@ -114,12 +102,19 @@ export function AppRanking({ apps = [], totalSeconds = null }) {
             <span className="kds-app-ranking__tip-name">
               {activeApp.app_name || activeApp.package_name}
             </span>
-            <span className="kds-app-ranking__tip-pkg kds-mono">{activeApp.package_name}</span>
-            <span>{activeApp.launch_count} lượt mở</span>
+            <span
+              className="kds-app-ranking__tip-pkg kds-mono"
+              title={activeApp.package_name}
+            >
+              {activeApp.package_name}
+            </span>
+            <span className="kds-app-ranking__tip-launches kds-num">
+              {activeApp.launch_count} lượt mở
+            </span>
           </>
         ) : (
           <span className="kds-app-ranking__tip-muted">
-            Di chuột hoặc chạm vào một ứng dụng để xem tên gói và lượt mở
+            Chọn ứng dụng để xem mã gói và lượt mở
           </span>
         )}
       </div>
@@ -144,10 +139,18 @@ export function AppRanking({ apps = [], totalSeconds = null }) {
               onMouseLeave={() => setHoveredPkg(null)}
               onFocus={() => setHoveredPkg(row.pkg)}
               onBlur={() => setHoveredPkg(null)}
-              onClick={() => setSelectedPkg((prev) => (prev === row.pkg ? null : row.pkg))}
+              onClick={() => {
+                setSelectedPkg((prev) => {
+                  if (prev === row.pkg) {
+                    setHoveredPkg(null);
+                    return null;
+                  }
+                  return row.pkg;
+                });
+              }}
             >
-              <span className="kds-app-ranking__tile" aria-hidden="true">
-                {row.monogram}
+              <span className="kds-app-ranking__avatar-wrap" aria-hidden="true">
+                <Avatar name={row.label} seed={row.pkg} size="sm" />
               </span>
 
               <span className="kds-app-ranking__main">
@@ -162,59 +165,38 @@ export function AppRanking({ apps = [], totalSeconds = null }) {
                   </span>
 
                   <span className="kds-app-ranking__metrics">
-                    <span className="kds-app-ranking__share kds-mono">{row.sharePct}%</span>
+                    <span className="kds-app-ranking__share kds-num">{row.sharePct}%</span>
                     <span className="kds-app-ranking__val kds-num">{row.durationLabel}</span>
                   </span>
                 </span>
 
-                <svg
-                  className="kds-app-ranking__bar-svg"
-                  viewBox={`0 0 ${BAR_VIEW_W} ${BAR_H}`}
-                  height={BAR_H}
-                  preserveAspectRatio="none"
-                  aria-hidden="true"
-                >
-                  <rect
-                    x={0}
-                    y={0}
-                    width={BAR_VIEW_W}
-                    height={BAR_H}
-                    className="kds-app-ranking__track"
-                  />
-                  {row.barW > 0 && !row.splitAtLimit && (
-                    <rect
-                      x={0}
-                      y={0}
-                      width={row.barW}
-                      height={BAR_H}
+                <span className="kds-app-ranking__track" aria-hidden="true">
+                  {row.barPct > 0 && !row.splitAtLimit && (
+                    <span
                       className={
                         row.app.is_watched
                           ? 'kds-app-ranking__bar kds-app-ranking__bar--excess'
                           : 'kds-app-ranking__bar'
                       }
+                      style={{ width: `${row.barPct.toFixed(2)}%` }}
                     />
                   )}
                   {row.splitAtLimit && (
                     <>
-                      <rect
-                        x={0}
-                        y={0}
-                        width={row.limitW}
-                        height={BAR_H}
-                        className="kds-app-ranking__bar"
+                      <span
+                        className="kds-app-ranking__bar kds-app-ranking__bar--split-left"
+                        style={{ width: `${row.limitPct.toFixed(2)}%` }}
                       />
-                      {row.excessW > 0 && (
-                        <rect
-                          x={row.excessX}
-                          y={0}
-                          width={row.excessW}
-                          height={BAR_H}
-                          className="kds-app-ranking__bar kds-app-ranking__bar--limit"
-                        />
-                      )}
+                      <span
+                        className="kds-app-ranking__bar kds-app-ranking__bar--limit"
+                        style={{
+                          left: `calc(${row.limitPct.toFixed(2)}% + 2px)`,
+                          width: `max(4px, calc(${row.excessPct.toFixed(2)}% - 2px))`,
+                        }}
+                      />
                     </>
                   )}
-                </svg>
+                </span>
               </span>
             </button>
           );

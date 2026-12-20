@@ -4,26 +4,39 @@
 
 .kds-alerts__count {
   font-weight: 600;
-  color: var(--kds-ink-primary);
+  color: var(--kds-ink);
+}
+
+.kds-alerts__read-all-btn {
+  max-width: 100%;
+}
+
+.kds-alerts__read-all-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .kds-alerts__error {
   margin-bottom: var(--kds-space-4);
 }
 
-/* Integrated Architectural Ledger */
+/* Elevated v6 Bento Ledger */
 .kds-alerts__ledger {
-  border: 1px solid var(--kds-border-default);
-  border-radius: 12px;
-  background-color: var(--kds-surface-1);
-  overflow: hidden;
+  border: 1px solid var(--kds-border);
+  border-radius: var(--kds-radius-lg);
+  background-color: var(--kds-surface);
+  box-shadow: var(--kds-shadow-card);
   min-width: 0;
+  animation: kds-band-rise var(--kds-dur-smooth) var(--kds-ease-out) 30ms backwards;
 }
 
 .kds-alerts__toolbar {
-  padding: 12px 20px;
+  position: relative;
+  padding: 13px 20px;
+  border-radius: var(--kds-radius-lg) var(--kds-radius-lg) 0 0;
   background-color: var(--kds-subtle-band);
-  border-bottom: 1px solid var(--kds-border-default);
+  border-bottom: 1px solid var(--kds-border);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -31,50 +44,20 @@
   gap: 12px;
 }
 
-/* Architectural 8px-radius Segmented Tabs */
-.kds-alerts__tabs {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px;
-  border-radius: 8px;
-  background-color: var(--kds-surface-2);
-  border: 1px solid var(--kds-border-subtle);
-  gap: 2px;
-  max-width: 100%;
-}
-
-.kds-alerts__tab {
-  min-height: var(--kds-control-height);
-  padding: 0 14px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background-color: transparent;
-  color: var(--kds-ink-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
-}
-
-.kds-alerts__tab:hover {
-  color: var(--kds-ink-primary);
-}
-
-.kds-alerts__tab--active {
-  background-color: var(--kds-surface-1);
-  border-color: var(--kds-border-default);
-  color: var(--kds-ink-primary);
-  font-weight: 600;
-}
-
 .kds-alerts__select {
   width: auto;
-  min-width: 190px;
+  min-width: 200px;
 }
 
 .kds-alerts__pad {
   padding: var(--kds-space-5);
+  border-radius: 0 0 var(--kds-radius-lg) var(--kds-radius-lg);
+}
+
+.kds-alerts__pad .kds-empty {
+  border: 0;
+  box-shadow: none;
+  padding: var(--kds-space-6) var(--kds-space-4);
 }
 
 .kds-alerts__list {
@@ -83,21 +66,28 @@
   padding: 0;
 }
 
+.kds-alerts__list:last-child,
+.kds-alerts__list:last-child .kds-alert-item:last-child {
+  border-radius: 0 0 var(--kds-radius-lg) var(--kds-radius-lg);
+}
+
 .kds-alerts__read-done {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 5px;
-  min-height: 36px;
+  min-height: var(--kds-control-height);
+  min-width: 88px;
   padding: 0 12px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--kds-ink-tertiary);
+  color: var(--kds-ink-3);
   white-space: nowrap;
 }
 
 .kds-alerts__pager {
   padding: var(--kds-space-4) var(--kds-space-5);
+  border-radius: 0 0 var(--kds-radius-lg) var(--kds-radius-lg);
   border-top: 1px solid var(--kds-border-subtle);
   background-color: var(--kds-subtle-band);
   display: flex;
@@ -109,22 +99,13 @@
 
 .kds-alerts__page-info {
   font-size: 12px;
-  color: var(--kds-ink-secondary);
+  font-weight: 500;
+  color: var(--kds-ink-2);
 }
 
 @media (max-width: 640px) {
   .kds-alerts__toolbar {
     padding: 12px 16px;
-  }
-
-  .kds-alerts__tabs {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .kds-alerts__tab {
-    flex: 1;
-    padding: 0 8px;
   }
 
   .kds-alerts__select {
@@ -138,6 +119,7 @@
 
   .kds-alerts__read-done {
     justify-content: flex-start;
+    min-width: 0;
     padding: 0;
   }
 }

@@ -4,6 +4,7 @@ export function Button({
   variant = 'secondary',
   size = 'md',
   iconOnly = false,
+  pill = false,
   type = 'button',
   className = '',
   children,
@@ -14,6 +15,7 @@ export function Button({
     `kds-btn--${variant}`,
     size !== 'md' ? `kds-btn--${size}` : '',
     iconOnly ? 'kds-btn--icon' : '',
+    pill ? 'kds-btn--pill' : '',
     className,
   ]
     .filter(Boolean)

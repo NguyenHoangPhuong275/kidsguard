@@ -33,7 +33,7 @@ export function AlertItem({ alert, timeZone, showChildBadge = false, action = nu
           )}
         </div>
         <p className="kds-alert-item__msg">{alert.message}</p>
-        <span className="kds-alert-item__time kds-mono">
+        <span className="kds-alert-item__time kds-num">
           {formatDateTime(alert.created_at, timeZone)}
         </span>
       </div>

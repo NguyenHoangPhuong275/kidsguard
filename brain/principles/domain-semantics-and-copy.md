@@ -1,0 +1,21 @@
+# Domain Semantics, Copy, and App Shell Architecture
+
+- **Parent-facing Vietnamese glossary (`client/src/utils/format.js`):**
+  - Data sources (`formatDataSource`): `mock` -> `Dữ liệu mẫu`, `agent` -> `Thiết bị trẻ`.
+  - Device platforms (`formatDevicePlatform`): `android` -> `Android`, `ios` -> `iOS`, `mock` -> `Dữ liệu mẫu` (never print raw `'android'` in device tables).
+  - Child statuses (`formatChildStatus`): `active` -> `Đang theo dõi`, `paused` -> `Tạm dừng`, `archived` -> `Đã lưu trữ`.
+  - Concise rule labels & summaries: `RULE_TYPE_LABELS` (`Giới hạn ngày`, `Giới hạn ứng dụng`, `App cần cảnh báo`, `Giờ ngủ`, `Giờ học`); `formatRuleParts` (`Cảnh báo khi mở`, `${daysText} · Tham chiếu` / `Tham chiếu`); `describeRuleSummary` (`cảnh báo khi mở`, `tham chiếu`, `Mỗi ngày`/`T2–T6`/`T7–CN`).
+  - Unread counts stay `{n} chưa đọc`; locked source badge is `Đã khóa thủ công`; form labels use `Mã gói ứng dụng Android *`, `Email tài khoản Google`, `Múi giờ gia đình`, `lịch sử sử dụng`, `nhật ký hoạt động`.
+- **Unified quota thresholds & semantic parity:**
+  - Use `0.85` (`85%`) uniformly as the Amber warning threshold across `Overview`, `ChildDetail`, `QuotaBullet`, and `RadialQuotaRing` (`> 100%` is Rose-Coral danger).
+  - Keep app limit badges consistent between `AppRanking` and `ChildDetail` daily tables: Rose-Coral `Vượt {m}p` when exceeded vs neutral `Hạn {m}p` when within limit.
+- **Copy density, zero repetition & honest alert-only wording:**
+  - Keep subtitles, onboarding copy, and hints to 1 scannable line; omit redundant `[Demo]` / `Dữ liệu mẫu` pills when the cohort heading or child name already states it; avoid flex sibling `·` middot spans that dangle on mobile line-wraps.
+  - Ban developer AND internal roadmap jargon from parent-facing JSX: `Phase 1`, `Phase 2`, `Top app`, `foreground`, `Calendar grid`, `audit log`, `redact`, `target_package`, `backend`, `usage`, `MVP`, `dashboard`, `OAuth`, `(openid, email, profile)`, `base32`, `POST /api/usage`, `is_demo`.
+  - State alert-only behavior honestly (`Chỉ gửi cảnh báo trên KidsGuard (chưa khóa máy)`, `Tham chiếu`), and phrase upcoming Android pairing naturally (`Sắp ra mắt`, `ở bản kế tiếp`, `Sẵn sàng ghép máy Android`).
+  - Map all OAuth error codes in `Login.jsx`; give every `<Switch>` a rule- and child-specific `ariaLabel`; disable clean/empty actions (`Lưu thay đổi`, `Xóa dữ liệu demo`, `Đánh dấu tất cả đã đọc`); fire `<Toast>` feedback on create/update/delete/toggle/read-all.
+- **v6 Docked Frosted-Glass App Shell & Cohesive Panels (`AppLayout.jsx`, `Sidebar.jsx`, `Header.jsx`, `AccountMenu.jsx`, `ChildSwitcher.jsx`, `PageHeader.jsx`):**
+  - **Desktop Docked Left App Rail (`Sidebar.jsx`, `> 1040px`):** Full-height sticky `236px` frosted-glass rail (`top: 0; border-right: 1px solid var(--kds-border)`) with `56px` brand header aligned flush to topbar, 5 primary nav tabs + GPU vertical sliding pill (`getBoundingClientRect()` delta) + static `#e11d48` unread pill, `HỒ SƠ TRẺ` quick-links (up to 5 children with `preloadRoute('/children/:id')`); bottom Parent card + `Đăng xuất` renders only in mobile drawer (avoiding desktop duplication with `<AccountMenu>`).
+  - **Docked Frosted Topbar (`Header.jsx`):** Full-width sticky `56px` frosted-glass bar (`--kds-z-header: 30; border-bottom: 1px solid var(--kds-border)`) showing contextual route title/breadcrumb + `.kds-num` live family date pill on desktop (mobile hamburger + `<BrandMark size={26} />` at `<= 1040px`), paired on the right with `<ChildSwitcher>`, quick Alerts bell (`#e11d48`), and portaled `<AccountMenu>` (`184px` max name width).
+  - **Consolidated Bento Panels:** Prefer unified segmented KPI strips and integrated section headers (`Overview` cohort panel + `flex: 1 0 auto` rows matching Alerts baseline, `Children` 4-col segmented strip + docked sheet headers, `ChildDetail` Command Card merging Hero + Controls + 3-col KPI band + stacked Rules/Devices side column, `Rules` unified workspace card) over disconnected floating micro-boxes.
+  - **Mobile Drawer (`<= 1040px`):** Slide-over glass dialog mirroring nav, quick child profiles, parent card, and logout without duplicating `aria-label="Điều hướng chính"`.

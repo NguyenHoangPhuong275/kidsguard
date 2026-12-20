@@ -1,6 +1,7 @@
-import { Suspense, useCallback, useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Outlet, useLocation } from 'react-router-dom';
 import '../../styles/components/app-layout.css';
+import '../../styles/components/page-header.css';
 import { Header } from './Header.jsx';
 import { Sidebar } from './Sidebar.jsx';
 
@@ -11,36 +12,47 @@ const PAGE_LOADING_FALLBACK = (
 );
 
 export function AppLayout({ parent, childrenList, unreadAlertsCount, onLogout }) {
+  const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const openMobileNav = useCallback(() => setMobileOpen(true), []);
   const closeMobileNav = useCallback(() => setMobileOpen(false), []);
 
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname]);
+
   return (
     <div className="kds-shell">
-      <Header
-        parent={parent}
-        childrenList={childrenList}
-        unreadAlertsCount={unreadAlertsCount}
-        mobileOpen={mobileOpen}
-        onOpenMobileNav={openMobileNav}
-        onLogout={onLogout}
-      />
+      <div className="kds-shell__mist" aria-hidden="true" />
 
-      {/* Mobile slide-over navigation drawer (hidden on desktop > 1040px) */}
       <Sidebar
         parent={parent}
+        childrenList={childrenList}
         unreadAlertsCount={unreadAlertsCount}
         mobileOpen={mobileOpen}
         onCloseMobile={closeMobileNav}
         onLogout={onLogout}
       />
 
-      <main className="kds-shell__content">
-        <Suspense fallback={PAGE_LOADING_FALLBACK}>
-          <Outlet />
-        </Suspense>
-      </main>
+      <div className="kds-shell__main">
+        <Header
+          parent={parent}
+          childrenList={childrenList}
+          unreadAlertsCount={unreadAlertsCount}
+          mobileOpen={mobileOpen}
+          onOpenMobileNav={openMobileNav}
+          onLogout={onLogout}
+        />
+
+        <main className="kds-shell__content">
+          <Suspense fallback={PAGE_LOADING_FALLBACK}>
+            <div key={location.pathname} className="kds-page-stage">
+              <Outlet />
+            </div>
+          </Suspense>
+        </main>
+      </div>
     </div>
   );
 }

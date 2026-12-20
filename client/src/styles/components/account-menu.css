@@ -1,0 +1,233 @@
+@keyframes kds-account-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes kds-account-menu-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.99);
+  }
+}
+
+.kds-account-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.kds-account-menu__trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 10px 0 6px;
+  border-radius: var(--kds-radius-sm);
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--kds-ink);
+  cursor: pointer;
+  transition:
+    background-color var(--kds-dur-fast) var(--kds-ease-out),
+    border-color var(--kds-dur-fast) var(--kds-ease-out),
+    box-shadow var(--kds-dur-fast) var(--kds-ease-out),
+    color var(--kds-dur-fast) var(--kds-ease-out);
+}
+
+/* Preserve 44px accessible touch target around the 38px visual trigger */
+.kds-account-menu__trigger::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: 0;
+  right: 0;
+}
+
+.kds-account-menu__trigger:hover {
+  background-color: var(--kds-surface);
+  border-color: var(--kds-border);
+  box-shadow: var(--kds-shadow-control);
+}
+
+.kds-account-menu__trigger--open,
+.kds-account-menu__trigger--open:hover {
+  background-color: var(--kds-surface);
+  border-color: var(--kds-control-border-hover);
+  box-shadow: 0 0 0 2px var(--kds-accent-glow);
+}
+
+.kds-account-menu__trigger:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.kds-account-menu__trigger:focus-visible {
+  border-color: var(--kds-focus-ring);
+  outline: 1.5px solid var(--kds-focus-ring);
+  outline-offset: 0;
+  box-shadow: none;
+}
+
+.kds-account-menu__name {
+  max-width: 184px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--kds-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kds-account-menu__chevron {
+  color: var(--kds-ink-3);
+  transition:
+    transform 220ms var(--kds-ease-out),
+    color var(--kds-dur-fast) var(--kds-ease-out);
+}
+
+.kds-account-menu__trigger:hover .kds-account-menu__chevron,
+.kds-account-menu__chevron--open {
+  color: var(--kds-accent);
+}
+
+.kds-account-menu__chevron--open {
+  transform: rotate(180deg);
+}
+
+/* Portaled Floating Frosted-Glass Popover Panel */
+.kds-account-menu__panel {
+  position: fixed;
+  z-index: var(--kds-z-popover);
+  padding: 6px;
+  background-color: var(--kds-glass-popover);
+  backdrop-filter: var(--kds-glass-blur);
+  -webkit-backdrop-filter: var(--kds-glass-blur);
+  border: 1px solid var(--kds-border-strong);
+  border-radius: 14px;
+  box-shadow: var(--kds-shadow-popover);
+  transform-origin: top right;
+  animation: kds-account-menu-in 150ms var(--kds-ease-out) both;
+}
+
+.kds-account-menu__panel--closing {
+  pointer-events: none;
+  animation: kds-account-menu-out 120ms var(--kds-ease-smooth) forwards;
+}
+
+.kds-account-menu__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 10px;
+  min-width: 0;
+}
+
+.kds-account-menu__head-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.kds-account-menu__head-name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--kds-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kds-account-menu__head-email {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--kds-ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kds-account-menu__divider {
+  height: 1px;
+  margin: 4px 6px;
+  background-color: var(--kds-border-subtle);
+}
+
+.kds-account-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--kds-radius-sm);
+  background-color: transparent;
+  color: var(--kds-ink);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--kds-dur-fast) var(--kds-ease-out),
+    color var(--kds-dur-fast) var(--kds-ease-out);
+}
+
+.kds-account-menu__item:hover {
+  background-color: var(--kds-surface-2);
+  color: var(--kds-ink);
+  text-decoration: none;
+}
+
+.kds-account-menu__item:focus-visible {
+  outline: 1.5px solid var(--kds-focus-ring);
+  outline-offset: -2px;
+}
+
+.kds-account-menu__item-icon {
+  color: var(--kds-ink-3);
+  transition: color var(--kds-dur-fast) var(--kds-ease-out);
+}
+
+.kds-account-menu__item:hover .kds-account-menu__item-icon {
+  color: var(--kds-ink);
+}
+
+.kds-account-menu__item--danger {
+  color: var(--kds-danger-ink);
+}
+
+.kds-account-menu__item--danger .kds-account-menu__item-icon {
+  color: var(--kds-danger-ink);
+}
+
+.kds-account-menu__item--danger:hover {
+  background-color: var(--kds-danger-soft);
+  color: var(--kds-danger);
+}
+
+.kds-account-menu__item--danger:hover .kds-account-menu__item-icon {
+  color: var(--kds-danger);
+}
+
+@media (max-width: 1120px) {
+  .kds-account-menu__name {
+    max-width: 136px;
+  }
+}

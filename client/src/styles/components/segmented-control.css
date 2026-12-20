@@ -1,0 +1,84 @@
+.kds-segment {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  height: var(--kds-control-height);
+  padding: 3px;
+  border-radius: var(--kds-radius-md);
+  border: 1px solid var(--kds-border);
+  background-color: var(--kds-surface-2);
+  gap: 2px;
+  max-width: 100%;
+}
+
+.kds-segment__thumb {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  bottom: 3px;
+  border-radius: 9px;
+  background-color: var(--kds-surface);
+  border: 1px solid var(--kds-border);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 1px rgba(15, 23, 42, 0.04);
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform, width;
+}
+
+.kds-segment__thumb--animated {
+  transition:
+    transform 200ms var(--kds-ease-out),
+    width 200ms var(--kds-ease-out);
+}
+
+.kds-segment__btn {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background-color: transparent;
+  color: var(--kds-ink-3);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--kds-dur-fast) var(--kds-ease-out);
+}
+
+.kds-segment__btn:hover:not(.kds-segment__btn--active) {
+  color: var(--kds-ink);
+}
+
+.kds-segment__btn--active {
+  color: var(--kds-ink);
+  font-weight: 500;
+}
+
+.kds-segment:not(.kds-segment--sliding) .kds-segment__btn--active {
+  background-color: var(--kds-surface);
+  box-shadow: var(--kds-shadow-control);
+}
+
+.kds-segment__btn:focus-visible {
+  outline: 1.5px solid var(--kds-focus-ring);
+  outline-offset: -2px;
+  z-index: 2;
+}
+
+@media (max-width: 640px) {
+  .kds-segment {
+    width: 100%;
+  }
+
+  .kds-segment__btn {
+    flex: 1;
+    padding: 0 8px;
+  }
+}

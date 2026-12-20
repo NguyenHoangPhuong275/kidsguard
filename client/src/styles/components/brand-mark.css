@@ -1,0 +1,6 @@
+.kds-brand-mark {
+  display: block;
+  flex-shrink: 0;
+  border-radius: var(--kds-radius-sm);
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.28);
+}

@@ -4,21 +4,25 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--kds-space-4);
-  padding: var(--kds-space-4) var(--kds-space-5);
+  padding: var(--kds-space-4) var(--kds-space-5) var(--kds-space-4) 24px;
   border-bottom: 1px solid var(--kds-border-subtle);
-  background-color: transparent;
-  transition: background-color 140ms ease;
+  background-color: var(--kds-surface);
+  transition: background-color var(--kds-dur-base) var(--kds-ease-out);
 }
 
 .kds-alert-item::before {
   content: '';
   position: absolute;
-  top: 12px;
-  bottom: 12px;
-  left: 0;
+  top: 14px;
+  bottom: 14px;
+  left: 6px;
   width: 3px;
-  border-radius: 0 2px 2px 0;
-  background-color: var(--kds-brand);
+  border-radius: var(--kds-radius-pill);
+  background-color: var(--kds-accent);
+  opacity: 0.34;
+  transition:
+    opacity var(--kds-dur-base) var(--kds-ease-out),
+    background-color var(--kds-dur-base) var(--kds-ease-out);
 }
 
 .kds-alert-item--danger::before {
@@ -30,11 +34,20 @@
 }
 
 .kds-alert-item--unread {
-  background-color: var(--kds-unread-bg);
+  background-color: #f8fbff;
+}
+
+.kds-alert-item--unread::before,
+.kds-alert-item:hover::before {
+  opacity: 1;
 }
 
 .kds-alert-item:hover {
   background-color: var(--kds-row-hover);
+}
+
+.kds-alert-item--unread:hover {
+  background-color: var(--kds-unread-bg);
 }
 
 .kds-alert-item:last-child {
@@ -60,7 +73,7 @@
 .kds-alert-item__child {
   font-size: 13px;
   font-weight: 600;
-  color: var(--kds-ink-primary);
+  color: var(--kds-ink);
 }
 
 .kds-alert-item__unread {
@@ -69,28 +82,28 @@
   gap: 6px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--kds-brand);
+  color: var(--kds-accent-text);
   white-space: nowrap;
 }
 
 .kds-alert-item__unread-mark {
   width: 6px;
   height: 6px;
-  border-radius: 1px;
-  background-color: var(--kds-brand);
+  border-radius: var(--kds-radius-pill);
+  background-color: var(--kds-accent);
   flex-shrink: 0;
 }
 
 .kds-alert-item__msg {
   font-size: 13px;
   line-height: 1.5;
-  color: var(--kds-ink-primary);
+  color: var(--kds-ink);
   overflow-wrap: anywhere;
 }
 
 .kds-alert-item__time {
   font-size: 12px;
-  color: var(--kds-ink-tertiary);
+  color: var(--kds-ink-3);
 }
 
 .kds-alert-item__action {
@@ -101,6 +114,6 @@
   .kds-alert-item {
     flex-direction: column;
     align-items: stretch;
-    padding: var(--kds-space-4);
+    padding: var(--kds-space-4) var(--kds-space-4) var(--kds-space-4) 20px;
   }
 }
