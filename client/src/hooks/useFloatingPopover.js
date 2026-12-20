@@ -3,6 +3,8 @@ import {
   areFloatingPositionsEqual,
   computeFloatingMenuStyle,
   FLOATING_MENU_CLOSE_MS,
+  isTriggerOutsideViewport,
+  markPopoverDismissed,
 } from '../components/ui/floatingMenu.js';
 
 export function useFloatingPopover({
@@ -121,6 +123,8 @@ export function useFloatingPopover({
   useEffect(() => {
     if (!open) return undefined;
 
+    let rafId = null;
+
     const handleOutsidePointer = (event) => {
       const target = event.target;
       if (
@@ -130,6 +134,7 @@ export function useFloatingPopover({
       ) {
         return;
       }
+      markPopoverDismissed();
       setOpen(false);
       openedViaKeyboardRef.current = false;
       if (triggerRef.current && document.activeElement === triggerRef.current) {
@@ -146,9 +151,23 @@ export function useFloatingPopover({
       }
     };
 
-    const handleResize = () => {
-      setOpen(false);
-      openedViaKeyboardRef.current = false;
+    const repositionOrClose = () => {
+      if (rafId !== null) return;
+      const run = () => {
+        rafId = null;
+        if (!triggerRef.current) return;
+        if (isTriggerOutsideViewport(triggerRef.current)) {
+          setOpen(false);
+          openedViaKeyboardRef.current = false;
+          return;
+        }
+        updatePosition(panelRef.current);
+      };
+      if (typeof window.requestAnimationFrame === 'function') {
+        rafId = window.requestAnimationFrame(run);
+      } else {
+        run();
+      }
     };
 
     const handleExternalScroll = (event) => {
@@ -156,24 +175,32 @@ export function useFloatingPopover({
       if (panelRef.current && (target === panelRef.current || panelRef.current.contains(target))) {
         return;
       }
-      setOpen(false);
-      openedViaKeyboardRef.current = false;
+      repositionOrClose();
     };
+
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
 
     document.addEventListener('mousedown', handleOutsidePointer);
     document.addEventListener('touchstart', handleOutsidePointer, { passive: true });
     window.addEventListener('keydown', handleWindowKeyDown, true);
-    window.addEventListener('resize', handleResize);
+    window.addEventListener('resize', repositionOrClose);
     window.addEventListener('scroll', handleExternalScroll, true);
+    vv?.addEventListener('resize', repositionOrClose);
+    vv?.addEventListener('scroll', repositionOrClose);
 
     return () => {
+      if (rafId !== null && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId);
+      }
       document.removeEventListener('mousedown', handleOutsidePointer);
       document.removeEventListener('touchstart', handleOutsidePointer);
       window.removeEventListener('keydown', handleWindowKeyDown, true);
-      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('resize', repositionOrClose);
       window.removeEventListener('scroll', handleExternalScroll, true);
+      vv?.removeEventListener('resize', repositionOrClose);
+      vv?.removeEventListener('scroll', repositionOrClose);
     };
-  }, [open, closePopover]);
+  }, [open, closePopover, updatePosition]);
 
   return {
     rootRef,

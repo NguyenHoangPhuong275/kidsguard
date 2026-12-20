@@ -26,11 +26,41 @@ export function setOnUnauthorized(handler) {
   onUnauthorizedCallback = typeof handler === 'function' ? handler : null;
 }
 
+const API_FIELD_LABELS = {
+  display_name: 'Tên hiển thị',
+  google_email: 'Email tài khoản Google',
+  birth_year: 'Năm sinh',
+  timezone: 'Múi giờ',
+  primary_source: 'Nguồn dữ liệu mặc định',
+  name: 'Tên hiển thị',
+  target_package: 'Mã gói ứng dụng',
+  type: 'Loại quy tắc',
+  'config.limit_minutes': 'Giới hạn phút',
+  'config.minutes': 'Giới hạn phút',
+  'config.start_time': 'Giờ bắt đầu',
+  'config.start': 'Giờ bắt đầu',
+  'config.end_time': 'Giờ kết thúc',
+  'config.end': 'Giờ kết thúc',
+  'config.days_of_week': 'Ngày áp dụng',
+  'config.days': 'Ngày áp dụng',
+  child_id: 'Hồ sơ trẻ',
+};
+
+function mapApiFieldLabel(field) {
+  if (!field) return '';
+  const raw = String(field).trim();
+  const normalized = raw.replace(/^\/+/, '').replace(/^body\./, '').replace(/\//g, '.');
+  return API_FIELD_LABELS[normalized] || API_FIELD_LABELS[raw] || raw;
+}
+
 export function formatApiError(err, fallback = 'Đã xảy ra lỗi.') {
   if (!err) return fallback;
   if (Array.isArray(err.details) && err.details.length > 0) {
     const detailText = err.details
-      .map((d) => (d.field ? `${d.field}: ${d.message}` : d.message))
+      .map((d) => {
+        const label = mapApiFieldLabel(d.field);
+        return label ? `${label}: ${d.message}` : d.message;
+      })
       .filter(Boolean)
       .join('; ');
     if (detailText) return `${err.message || fallback} (${detailText})`;
@@ -84,6 +114,14 @@ export async function apiRequest(
   path,
   { method = 'GET', body, signal, timeoutMs = DEFAULT_TIMEOUT_MS, skipAuthRedirect = false } = {}
 ) {
+  if (!signal?.aborted && typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new ApiError(
+      0,
+      'NETWORK_OFFLINE',
+      'Không có kết nối mạng. Kiểm tra Wi-Fi hoặc dữ liệu di động và thử lại.'
+    );
+  }
+
   const upperMethod = method.toUpperCase();
   const headers = { Accept: 'application/json' };
 

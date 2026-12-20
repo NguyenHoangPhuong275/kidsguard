@@ -225,6 +225,57 @@ describe('SVG Chart components', () => {
     fireEvent.keyDown(cell9, { key: 'Home' });
     expect(document.activeElement).toBe(cell0);
   });
+
+  it('DailyHeatmap resolves ArrowDown and ArrowUp by (col, row ± 1) across date gaps and enriches SR labels', () => {
+    const sparseDays = [
+      { date: '2026-12-07', foreground_seconds: 1800 }, // Mon (col 0, row 0)
+      { date: '2026-12-09', foreground_seconds: 7200 }, // Wed (col 2, row 0) - over limit
+      { date: '2026-12-11', foreground_seconds: 1200 }, // Fri (col 4, row 0)
+      { date: '2026-12-14', foreground_seconds: 2400 }, // Mon (col 0, row 1)
+      { date: '2026-12-15', foreground_seconds: 1800 }, // Tue (col 1, row 1)
+      { date: '2026-12-18', foreground_seconds: 3000 }, // Fri (col 4, row 1) — Wed 16 is missing
+      { date: '2026-12-23', foreground_seconds: 3600 }, // Wed (col 2, row 2)
+    ];
+
+    const { container } = render(
+      <DailyHeatmap
+        data={sparseDays}
+        dailyLimitMinutes={90}
+        dailyLimitDays={[1, 2, 3, 4, 5, 6, 7]}
+        selectedDate="2026-12-07"
+      />
+    );
+
+    const monRow0 = screen.getByRole('button', { name: /2026-12-07/i });
+    const wedRow0 = screen.getByRole('button', { name: /2026-12-09.*vượt giới hạn/i });
+    const monRow1 = screen.getByRole('button', { name: /2026-12-14/i });
+    const wedRow2 = screen.getByRole('button', { name: /2026-12-23/i });
+
+    // Decorative SVG day/weekday labels are hidden from screen readers
+    const decorativeTexts = container.querySelectorAll('.kds-heatmap__svg text');
+    expect(decorativeTexts.length).toBeGreaterThan(0);
+    for (const txt of decorativeTexts) {
+      expect(txt).toHaveAttribute('aria-hidden', 'true');
+    }
+
+    // Mon row 0 -> ArrowDown -> Mon row 1 (same col 0, even though array delta is 3 not 7)
+    act(() => {
+      monRow0.focus();
+    });
+    fireEvent.keyDown(monRow0, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(monRow1);
+
+    // Wed row 0 -> ArrowDown skips missing Wed row 1 -> lands on Wed row 2 (col 2)
+    act(() => {
+      wedRow0.focus();
+    });
+    fireEvent.keyDown(wedRow0, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(wedRow2);
+
+    // Wed row 2 -> ArrowUp returns directly to Wed row 0
+    fireEvent.keyDown(wedRow2, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(wedRow0);
+  });
 });
 
 describe('Quota metrics, RadialQuotaRing, and QuotaBullet boundaries', () => {

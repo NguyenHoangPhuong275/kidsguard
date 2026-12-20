@@ -166,10 +166,6 @@
   border-radius: 0 0 var(--kds-radius-lg) var(--kds-radius-lg);
 }
 
-.kds-rules__item:hover {
-  background-color: var(--kds-row-hover);
-}
-
 .kds-rules__item::before {
   content: '';
   position: absolute;
@@ -279,11 +275,6 @@
     transform var(--kds-dur-base) var(--kds-ease-spring);
 }
 
-.kds-rules__day-btn:hover {
-  border-color: var(--kds-control-border-hover);
-  color: var(--kds-ink);
-}
-
 .kds-rules__day-btn--active {
   background: var(--kds-accent-grad);
   border-color: transparent;
@@ -291,13 +282,8 @@
   box-shadow: 0 2px 8px var(--kds-accent-glow);
 }
 
-.kds-rules__day-btn--active:hover {
-  border-color: transparent;
-  color: var(--kds-accent-ink);
-}
-
 .kds-rules__day-btn:active {
-  transform: scale(0.985);
+  transform: scale(0.97);
 }
 
 .kds-rules__checkbox {
@@ -318,6 +304,22 @@
 
 .kds-rules__confirm-text strong {
   color: var(--kds-ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .kds-rules__item:hover {
+    background-color: var(--kds-row-hover);
+  }
+
+  .kds-rules__day-btn:hover {
+    border-color: var(--kds-control-border-hover);
+    color: var(--kds-ink);
+  }
+
+  .kds-rules__day-btn--active:hover {
+    border-color: transparent;
+    color: var(--kds-accent-ink);
+  }
 }
 
 /* Tablet & Compact Laptop <= 1120px: Clean multi-line Bento rows */
@@ -385,5 +387,38 @@
   .kds-rules__filter {
     width: 100%;
     min-width: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .kds-rules__workspace {
+    border: 1px solid CanvasText;
+  }
+
+  .kds-rules__item::before {
+    background-color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .kds-rules__item--warn::before,
+  .kds-rules__item--danger::before {
+    background-color: Highlight;
+  }
+
+  .kds-rules__summary-dot {
+    background-color: Highlight;
+    border: 1px solid CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .kds-rules__day-btn {
+    border: 1px solid ButtonText;
+  }
+
+  .kds-rules__day-btn--active {
+    border: 2px solid Highlight;
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
   }
 }

@@ -22,14 +22,14 @@
 
 .kds-toast-stack {
   position: fixed;
-  right: 20px;
-  bottom: 20px;
+  right: calc(20px + env(safe-area-inset-right, 0px));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   z-index: var(--kds-z-toast);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 10px;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100% - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   pointer-events: none;
 }
 
@@ -37,7 +37,7 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  max-width: min(380px, calc(100vw - 32px));
+  max-width: min(380px, 100%);
   min-height: 46px;
   padding: 10px 10px 10px 12px;
   border-radius: 14px;
@@ -96,6 +96,7 @@
 }
 
 .kds-toast__close {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -112,21 +113,48 @@
     color var(--kds-dur-fast) var(--kds-ease-out);
 }
 
-.kds-toast__close:hover {
+/* Preserve 44x44px accessible touch target (28px + 16px = 44px) */
+.kds-toast__close::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+
+.kds-toast__close:active {
   background-color: var(--kds-surface-2);
   color: var(--kds-ink);
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .kds-toast__close:hover {
+    background-color: var(--kds-surface-2);
+    color: var(--kds-ink);
+  }
+}
+
 @media (max-width: 640px) {
   .kds-toast-stack {
-    left: 16px;
-    right: 16px;
-    bottom: 16px;
+    left: calc(16px + env(safe-area-inset-left, 0px));
+    right: calc(16px + env(safe-area-inset-right, 0px));
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    max-width: none;
     align-items: stretch;
   }
 
   .kds-toast {
     width: 100%;
     max-width: 100%;
+  }
+}
+
+@media (max-width: 640px) and (min-height: 501px) {
+  .kds-toast-stack {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (forced-colors: active) {
+  .kds-toast {
+    border: 2px solid CanvasText;
   }
 }

@@ -4,6 +4,8 @@ import '../../styles/components/toast.css';
 import { Icon } from './Icon.jsx';
 
 const DEFAULT_DURATION_MS = 3200;
+const DANGER_DURATION_MS = 5000;
+const MIN_RESUME_DURATION_MS = 400;
 const EXIT_DURATION_MS = 140;
 const MAX_VISIBLE_TOASTS = 3;
 
@@ -52,6 +54,31 @@ export function ToastProvider({ children }) {
     }, EXIT_DURATION_MS);
   }, []);
 
+  const pauseToast = useCallback((id) => {
+    const entry = timersRef.current.get(id);
+    if (!entry || entry.exitTimer || entry.paused) return;
+    if (entry.autoTimer) {
+      window.clearTimeout(entry.autoTimer);
+      entry.autoTimer = null;
+    }
+    const elapsed = Date.now() - entry.startedAt;
+    entry.remainingMs = Math.max(MIN_RESUME_DURATION_MS, entry.remainingMs - elapsed);
+    entry.paused = true;
+  }, []);
+
+  const resumeToast = useCallback(
+    (id) => {
+      const entry = timersRef.current.get(id);
+      if (!entry || entry.exitTimer || !entry.paused) return;
+      entry.paused = false;
+      entry.startedAt = Date.now();
+      entry.autoTimer = window.setTimeout(() => {
+        dismissToast(id);
+      }, entry.remainingMs);
+    },
+    [dismissToast]
+  );
+
   const showToast = useCallback(
     (message, tone = 'success') => {
       const text = typeof message === 'string' ? message.trim() : '';
@@ -66,11 +93,19 @@ export function ToastProvider({ children }) {
 
       idCounterRef.current += 1;
       const id = idCounterRef.current;
+      const durationMs =
+        normalizedTone === 'danger' ? DANGER_DURATION_MS : DEFAULT_DURATION_MS;
 
       const autoTimer = window.setTimeout(() => {
         dismissToast(id);
-      }, DEFAULT_DURATION_MS);
-      timersRef.current.set(id, { autoTimer, exitTimer: null });
+      }, durationMs);
+      timersRef.current.set(id, {
+        autoTimer,
+        exitTimer: null,
+        startedAt: Date.now(),
+        remainingMs: durationMs,
+        paused: false,
+      });
 
       setToasts((prev) => {
         const next = [...prev, { id, message: text, tone: normalizedTone, closing: false }];
@@ -106,12 +141,13 @@ export function ToastProvider({ children }) {
   );
 
   const stackNode = (
-    <div className="kds-toast-stack" aria-live="polite" aria-atomic="false">
+    <div className="kds-toast-stack">
       {toasts.map((item) => (
         <div
           key={item.id}
           role="status"
           aria-live="polite"
+          aria-atomic="true"
           className={[
             'kds-toast',
             `kds-toast--${item.tone}`,
@@ -119,6 +155,14 @@ export function ToastProvider({ children }) {
           ]
             .filter(Boolean)
             .join(' ')}
+          onMouseEnter={() => pauseToast(item.id)}
+          onMouseLeave={() => resumeToast(item.id)}
+          onFocus={() => pauseToast(item.id)}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) {
+              resumeToast(item.id);
+            }
+          }}
         >
           <span className="kds-toast__icon" aria-hidden="true">
             <Icon name={TONE_ICONS[item.tone] || 'check-circle'} size={15} />

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import '../../styles/components/daily-heatmap.css';
 import {
   formatCompactDuration,
@@ -13,10 +13,11 @@ import {
 import { Badge } from '../ui/Badge.jsx';
 import { Icon } from '../ui/Icon.jsx';
 
-const CELL_W = 56;
-const CELL_GAP = 7;
+const CELL_W = 52;
+const CELL_GAP = 5;
 const TOP_OFFSET = 24;
-const SIDE_PAD = 6;
+const SIDE_PAD = 3;
+const MIN_TOUCH_FRAME_PX = 316;
 const MS_PER_DAY = 86_400_000;
 
 function getHeatTier(seconds, maxSeconds, limitSeconds) {
@@ -64,7 +65,9 @@ export function DailyHeatmap({
 }) {
   const [hoveredDate, setHoveredDate] = useState(null);
   const [focusedDate, setFocusedDate] = useState(null);
+  const [frameWidth, setFrameWidth] = useState(0);
   const cellRefs = useRef(new Map());
+  const frameRef = useRef(null);
 
   const model = useMemo(() => {
     if (!Array.isArray(data) || data.length === 0) return null;
@@ -101,13 +104,15 @@ export function DailyHeatmap({
     const safeMaxSeconds = Math.max(maxSeconds, 1);
     const avgSeconds = Math.round(totalSeconds / data.length);
     const { placed, weeks } = buildCalendarGrid(data);
-    const cellH = weeks <= 2 ? 62 : weeks === 3 ? 52 : 42;
+    const cellH = weeks <= 2 ? 60 : weeks === 3 ? 54 : 52;
     const showCellDuration = weeks <= 3;
 
     const width = 7 * CELL_W + 6 * CELL_GAP + SIDE_PAD * 2;
     const height = TOP_OFFSET + weeks * cellH + Math.max(0, weeks - 1) * CELL_GAP + SIDE_PAD * 2;
 
-    const cells = placed.map(({ item, col, row }) => {
+    const cellIndexByCoord = new Map();
+    const cells = placed.map(({ item, col, row }, idx) => {
+      cellIndexByCoord.set(`${col}:${row}`, idx);
       const x = SIDE_PAD + col * (CELL_W + CELL_GAP);
       const y = TOP_OFFSET + row * (cellH + CELL_GAP);
       const secs = Number(item.foreground_seconds) || 0;
@@ -127,12 +132,15 @@ export function DailyHeatmap({
         compactDur: showCellDuration ? formatCompactDuration(secs) : '',
         overLimit,
         inkVariant,
-        ariaLabel: `Ngày ${item.date}: ${formatDuration(secs)}`,
+        ariaLabel: overLimit
+          ? `Ngày ${item.date}: ${formatDuration(secs)}, vượt giới hạn`
+          : `Ngày ${item.date}: ${formatDuration(secs)}`,
       };
     });
 
     return {
       limitSeconds,
+      weeks,
       cellH,
       showCellDuration,
       width,
@@ -144,9 +152,33 @@ export function DailyHeatmap({
       peakDate,
       avgSeconds,
       itemsByDate,
+      cellIndexByCoord,
       cells,
     };
   }, [data, dailyLimitMinutes, dailyLimitDays]);
+
+  const hasModel = Boolean(model);
+
+  useLayoutEffect(() => {
+    if (!hasModel) return undefined;
+    const el = frameRef.current;
+    if (!el) return undefined;
+
+    const measure = () => {
+      const next = Math.round(el.clientWidth || 0);
+      setFrameWidth((prev) => (prev === next ? prev : next));
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasModel]);
 
   if (!model) {
     return (
@@ -161,6 +193,7 @@ export function DailyHeatmap({
 
   const {
     limitSeconds,
+    weeks,
     cellH,
     showCellDuration,
     width,
@@ -172,6 +205,7 @@ export function DailyHeatmap({
     peakDate,
     avgSeconds,
     itemsByDate,
+    cellIndexByCoord,
     cells,
   } = model;
 
@@ -201,6 +235,16 @@ export function DailyHeatmap({
     cellRefs.current.get(targetDate)?.focus();
   };
 
+  const findVerticalNeighbor = (col, row, deltaRow) => {
+    for (let r = row + deltaRow; r >= 0 && r < weeks; r += deltaRow) {
+      const matchIdx = cellIndexByCoord.get(`${col}:${r}`);
+      if (matchIdx !== undefined) return matchIdx;
+    }
+    return -1;
+  };
+
+  const needsTouchMinWidth = frameWidth > 0 && frameWidth < MIN_TOUCH_FRAME_PX;
+
   return (
     <div className="kds-heatmap">
       <div className="kds-heatmap__meta" aria-live="polite">
@@ -218,9 +262,21 @@ export function DailyHeatmap({
       </div>
 
       <div className="kds-heatmap__body">
-        <div className="kds-heatmap__frame">
+        <div
+          ref={frameRef}
+          className="kds-heatmap__frame"
+          style={needsTouchMinWidth ? { overflowX: 'auto' } : undefined}
+        >
           <svg
             className="kds-heatmap__svg"
+            style={
+              needsTouchMinWidth
+                ? {
+                    minWidth: `${MIN_TOUCH_FRAME_PX}px`,
+                    maxWidth: 'none',
+                  }
+                : undefined
+            }
             viewBox={`0 0 ${width} ${height}`}
             role="group"
             aria-label="Biểu đồ nhiệt thời gian sử dụng theo ngày"
@@ -231,6 +287,7 @@ export function DailyHeatmap({
                 x={SIDE_PAD + colIdx * (CELL_W + CELL_GAP) + CELL_W / 2}
                 y={15}
                 textAnchor="middle"
+                aria-hidden="true"
                 className="kds-heatmap__dow"
               >
                 {w.short}
@@ -275,10 +332,12 @@ export function DailyHeatmap({
                       focusCellByIndex(idx - 1);
                     } else if (e.key === 'ArrowDown') {
                       e.preventDefault();
-                      focusCellByIndex(idx + 7);
+                      const nextIdx = findVerticalNeighbor(cell.col, cell.row, 1);
+                      if (nextIdx >= 0) focusCellByIndex(nextIdx);
                     } else if (e.key === 'ArrowUp') {
                       e.preventDefault();
-                      focusCellByIndex(idx - 7);
+                      const prevIdx = findVerticalNeighbor(cell.col, cell.row, -1);
+                      if (prevIdx >= 0) focusCellByIndex(prevIdx);
                     } else if (e.key === 'Home') {
                       e.preventDefault();
                       focusCellByIndex(0);
@@ -307,6 +366,7 @@ export function DailyHeatmap({
                     x={cell.x + CELL_W / 2}
                     y={showCellDuration ? cell.y + cellH * 0.44 : cell.y + cellH / 2 + 4}
                     textAnchor="middle"
+                    aria-hidden="true"
                     className={`kds-heatmap__day kds-heatmap__day--${cell.inkVariant}`}
                   >
                     {cell.dayNum}
@@ -316,6 +376,7 @@ export function DailyHeatmap({
                       x={cell.x + CELL_W / 2}
                       y={cell.y + cellH * 0.72}
                       textAnchor="middle"
+                      aria-hidden="true"
                       className={`kds-heatmap__dur kds-heatmap__dur--${cell.inkVariant}`}
                     >
                       {cell.compactDur}
@@ -326,6 +387,7 @@ export function DailyHeatmap({
                       cx={cell.x + CELL_W - 10}
                       cy={cell.y + 10}
                       r={3.5}
+                      aria-hidden="true"
                       className="kds-heatmap__over-dot"
                     />
                   )}

@@ -17,6 +17,14 @@
 
 @media (max-width: 1040px) {
   .kds-switcher {
+    min-width: 156px;
+    max-width: 232px;
+    flex: 0 1 232px;
+  }
+}
+
+@media (max-width: 640px) {
+  .kds-switcher {
     min-width: 0;
     max-width: 268px;
     flex: 1;

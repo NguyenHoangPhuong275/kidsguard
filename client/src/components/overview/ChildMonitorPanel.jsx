@@ -49,7 +49,7 @@ export function ChildMonitorPanel({
     <section className="kds-card kds-card--flush kds-overview__cohort-panel" aria-label={label}>
       <header className="kds-overview__panel-head">
         <div className="kds-overview__panel-title-wrap">
-          <span className="kds-overview__band-label">{label}</span>
+          <h2 className="kds-overview__band-label">{label}</h2>
           <Badge tone={badgeTone}>{count}</Badge>
         </div>
         <Link

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, formatApiError } from '../api/client.js';
 import { PageHeader } from '../components/layout/PageHeader.jsx';
 import { Badge } from '../components/ui/Badge.jsx';
@@ -22,8 +22,8 @@ export function Settings({
   const [name, setName] = useState(parent?.name || '');
   const [timezone, setTimezone] = useState(parent?.timezone || DEFAULT_TIMEZONE);
   const [saving, setSaving] = useState(false);
-  const [statusMsg, setStatusMsg] = useState('');
   const [error, setError] = useState('');
+  const [nameError, setNameError] = useState('');
 
   const [demoCleared, setDemoCleared] = useState(false);
   const [confirmDemoOpen, setConfirmDemoOpen] = useState(false);
@@ -34,6 +34,9 @@ export function Settings({
   const [confirmEmailInput, setConfirmEmailInput] = useState('');
   const [accountError, setAccountError] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
+
+  const nameInputRef = useRef(null);
+  const confirmEmailInputRef = useRef(null);
 
   useEffect(() => {
     if (parent) {
@@ -60,13 +63,12 @@ export function Settings({
 
   function handleNameChange(nextVal) {
     setName(nextVal);
-    if (statusMsg) setStatusMsg('');
+    if (nameError) setNameError('');
     if (error) setError('');
   }
 
   function handleTimezoneChange(nextTz) {
     setTimezone(nextTz);
-    if (statusMsg) setStatusMsg('');
     if (error) setError('');
   }
 
@@ -74,20 +76,24 @@ export function Settings({
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
-      setError('Tên hiển thị không được để trống.');
+      const msg = 'Tên hiển thị không được để trống.';
+      setNameError(msg);
+      setError(msg);
+      nameInputRef.current?.focus?.();
+      nameInputRef.current?.scrollIntoView?.({ block: 'nearest' });
       return;
     }
     setSaving(true);
     setError('');
-    setStatusMsg('');
+    setNameError('');
     try {
       const res = await api.updateMe({ name: trimmed, timezone });
       onParentUpdated?.(res.parent);
-      const savedText = 'Đã lưu thông tin tài khoản và múi giờ.';
-      setStatusMsg(savedText);
-      showToast(savedText, 'success');
+      showToast('Đã lưu thông tin tài khoản và múi giờ.', 'success');
     } catch (err) {
-      setError(formatApiError(err, 'Cập nhật thất bại.'));
+      const msg = formatApiError(err, 'Cập nhật thất bại.');
+      setError(msg);
+      showToast(msg, 'danger');
     } finally {
       setSaving(false);
     }
@@ -96,38 +102,54 @@ export function Settings({
   async function handleDeleteDemo() {
     setDeletingDemo(true);
     setDemoError('');
-    setStatusMsg('');
     try {
       const res = await api.deleteDemoData();
       const deletedCount = res.deleted_children_count ?? 0;
       const doneText = `Đã xóa ${deletedCount} hồ sơ mẫu (Demo).`;
       setConfirmDemoOpen(false);
       setDemoCleared(true);
-      setStatusMsg(doneText);
       showToast(doneText, 'success');
       onDataMutated?.();
     } catch (err) {
-      setDemoError(formatApiError(err, 'Xóa dữ liệu mẫu thất bại.'));
+      const msg = formatApiError(err, 'Xóa dữ liệu mẫu thất bại.');
+      setDemoError(msg);
+      showToast(msg, 'danger');
     } finally {
       setDeletingDemo(false);
     }
   }
 
+  const parentEmail = parent?.email || '';
+  const trimmedConfirmEmail = confirmEmailInput.trim();
+  const isConfirmEmailMatched = Boolean(parentEmail) && trimmedConfirmEmail === parentEmail;
+  const emailMismatch = trimmedConfirmEmail.length > 0 && !isConfirmEmailMatched;
+
   async function handleDeleteAccount() {
+    if (!isConfirmEmailMatched || deletingAccount) return;
     setDeletingAccount(true);
     setAccountError('');
     try {
       await api.deleteAccount();
       setConfirmAccountOpen(false);
       setConfirmEmailInput('');
+      showToast('Đã xóa tài khoản.', 'success');
       onAccountDeleted?.();
     } catch (err) {
-      setAccountError(formatApiError(err, 'Xóa tài khoản thất bại.'));
+      const msg = formatApiError(err, 'Xóa tài khoản thất bại.');
+      setAccountError(msg);
+      showToast(msg, 'danger');
       setDeletingAccount(false);
     }
   }
 
-  const parentEmail = parent?.email || '';
+  function handleConfirmAccountSubmit(e) {
+    e.preventDefault();
+    if (!isConfirmEmailMatched || deletingAccount) {
+      confirmEmailInputRef.current?.focus?.();
+      return;
+    }
+    handleDeleteAccount();
+  }
 
   return (
     <div className="kds-settings">
@@ -137,14 +159,6 @@ export function Settings({
         className="kds-settings__header"
       />
 
-      {statusMsg && (
-        <div className="kds-banner kds-banner--ok" role="status">
-          <span className="kds-banner__lead">
-            <Icon name="check-circle" size={16} />
-            {statusMsg}
-          </span>
-        </div>
-      )}
       <ErrorBanner message={error} />
 
       <div className="kds-settings__grid">
@@ -189,13 +203,24 @@ export function Settings({
                   Tên hiển thị *
                 </label>
                 <input
+                  ref={nameInputRef}
                   id="kds-set-name"
                   className="kds-input"
                   required
                   maxLength={120}
+                  autoComplete="name"
+                  autoCapitalize="words"
+                  enterKeyHint="done"
+                  aria-invalid={nameError ? 'true' : undefined}
+                  aria-describedby={nameError ? 'kds-set-name-error' : undefined}
                   value={name}
                   onChange={(e) => handleNameChange(e.target.value)}
                 />
+                {nameError && (
+                  <span id="kds-set-name-error" className="kds-field-error">
+                    {nameError}
+                  </span>
+                )}
               </div>
 
               <div className="kds-field kds-form-grid__full">
@@ -365,7 +390,7 @@ export function Settings({
         busy={deletingAccount}
         title="Xác nhận xóa tài khoản"
         confirmLabel="Xóa vĩnh viễn tài khoản"
-        confirmDisabled={!parentEmail || confirmEmailInput.trim() !== parentEmail}
+        confirmDisabled={!isConfirmEmailMatched}
         error={accountError}
         onClose={() => {
           setConfirmAccountOpen(false);
@@ -373,18 +398,37 @@ export function Settings({
         }}
         onConfirm={handleDeleteAccount}
       >
-        <label className="kds-field__label" htmlFor="kds-confirm-delete-email">
-          Nhập chính xác email{' '}
-          <strong className="kds-settings__confirm-email kds-mono">{parentEmail}</strong> để xác
-          nhận xóa tài khoản:
-        </label>
-        <input
-          id="kds-confirm-delete-email"
-          className="kds-input kds-mono"
-          value={confirmEmailInput}
-          onChange={(e) => setConfirmEmailInput(e.target.value)}
-          placeholder={parentEmail}
-        />
+        <form className="kds-field" noValidate onSubmit={handleConfirmAccountSubmit}>
+          <label className="kds-field__label" htmlFor="kds-confirm-delete-email">
+            Nhập chính xác email{' '}
+            <strong className="kds-settings__confirm-email kds-mono">{parentEmail}</strong> để xác
+            nhận xóa tài khoản:
+          </label>
+          <input
+            ref={confirmEmailInputRef}
+            id="kds-confirm-delete-email"
+            type="email"
+            inputMode="email"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            autoComplete="off"
+            enterKeyHint="done"
+            className="kds-input kds-mono"
+            aria-invalid={emailMismatch ? 'true' : undefined}
+            aria-describedby={emailMismatch ? 'kds-confirm-delete-email-error' : undefined}
+            value={confirmEmailInput}
+            onChange={(e) => setConfirmEmailInput(e.target.value)}
+            placeholder={parentEmail}
+          />
+          {emailMismatch && (
+            <span id="kds-confirm-delete-email-error" className="kds-field-error">
+              {trimmedConfirmEmail.toLowerCase() === parentEmail.toLowerCase()
+                ? 'Email chưa khớp chính xác chữ hoa/chữ thường. Vui lòng nhập đúng như trên.'
+                : 'Email chưa khớp chính xác. Kiểm tra chữ hoa/thường và khoảng trắng.'}
+            </span>
+          )}
+        </form>
       </ConfirmDialog>
     </div>
   );

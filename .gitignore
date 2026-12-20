@@ -4,5 +4,7 @@ client/dist/
 .env.*
 !.env.example
 .local-pgdata/
+.local-agent-token.json
+codex/
 *.log
 coverage/

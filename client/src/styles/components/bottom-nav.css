@@ -1,0 +1,137 @@
+/* Docked Frosted-Glass Mobile Bottom Tab Bar (phones <= 640px portrait) */
+.kds-bottom-nav {
+  display: none;
+}
+
+@media (max-width: 640px) and (min-height: 501px) {
+  .kds-bottom-nav {
+    display: block;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--kds-z-header);
+    height: calc(56px + env(safe-area-inset-bottom, 0px));
+    padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    background-color: var(--kds-glass-bg);
+    backdrop-filter: var(--kds-glass-blur);
+    -webkit-backdrop-filter: var(--kds-glass-blur);
+    border-top: 1px solid var(--kds-border);
+    box-shadow: 0 -2px 12px rgba(15, 23, 42, 0.05);
+  }
+
+  .kds-bottom-nav__list {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    height: 56px;
+    margin: 0;
+    padding: 0 4px;
+    list-style: none;
+  }
+
+  .kds-bottom-nav__list > li {
+    min-width: 0;
+    display: flex;
+  }
+
+  .kds-bottom-nav__item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 100%;
+    min-width: 44px;
+    min-height: 56px;
+    padding: 4px 2px;
+    border-radius: var(--kds-radius-sm);
+    color: var(--kds-ink-3);
+    text-decoration: none;
+    transition:
+      color var(--kds-dur-fast) var(--kds-ease-out),
+      background-color var(--kds-dur-fast) var(--kds-ease-out);
+  }
+
+  .kds-bottom-nav__item:active {
+    background-color: var(--kds-surface-2);
+    text-decoration: none;
+  }
+
+  .kds-bottom-nav__item:focus-visible {
+    outline: 1.5px solid var(--kds-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .kds-bottom-nav__item--active {
+    color: var(--kds-accent);
+  }
+
+  .kds-bottom-nav__icon-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 26px;
+    border-radius: var(--kds-radius-pill);
+    transition: background-color var(--kds-dur-fast) var(--kds-ease-out);
+  }
+
+  .kds-bottom-nav__item--active .kds-bottom-nav__icon-wrap {
+    background-color: var(--kds-accent-soft);
+  }
+
+  .kds-bottom-nav__label {
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.2;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Solid Rose-Coral unread pill — NEVER animate opacity */
+  .kds-bottom-nav__badge {
+    position: absolute;
+    top: -3px;
+    right: -6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: var(--kds-radius-pill);
+    background-color: var(--kds-danger);
+    border: 2px solid var(--kds-surface);
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    opacity: 1;
+    pointer-events: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .kds-bottom-nav {
+    border-top: 1px solid CanvasText;
+  }
+
+  .kds-bottom-nav__item--active {
+    color: Highlight;
+  }
+
+  .kds-bottom-nav__item--active .kds-bottom-nav__icon-wrap {
+    border: 2px solid Highlight;
+  }
+
+  .kds-bottom-nav__badge {
+    border: 2px solid Highlight;
+    background-color: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}

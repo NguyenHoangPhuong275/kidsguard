@@ -143,6 +143,7 @@ export function AccountMenu({ parent, onLogout }) {
     <div
       ref={panelRef}
       id={open ? menuId : undefined}
+      data-kds-popover="true"
       role={open ? 'menu' : undefined}
       aria-label={open ? 'Tài khoản phụ huynh' : undefined}
       aria-hidden={isClosing || undefined}

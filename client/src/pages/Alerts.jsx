@@ -7,6 +7,7 @@ import { ChildMenu } from '../components/ui/ChildMenu.jsx';
 import { ErrorBanner } from '../components/ui/ErrorBanner.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
 import { SegmentedControl } from '../components/ui/SegmentedControl.jsx';
+import { PageSkeleton } from '../components/ui/Skeleton.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import { useAsyncData } from '../hooks/useAsyncData.js';
 import '../styles/pages/alerts.css';
@@ -257,6 +258,7 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
       }
       showToast('Đã đánh dấu cảnh báo đã đọc.', 'success');
     } catch (err) {
+      const msg = formatApiError(err, 'Không đánh dấu đã đọc được.');
       setGlobalUnreadCount((prev) => (prev === null ? null : prev + 1));
       if (pendingClampFilterRef.current === activeFilterKey) {
         pendingClampFilterRef.current = null;
@@ -287,8 +289,9 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
               : prev.pagination,
           }));
         }
-        setError(formatApiError(err, 'Không đánh dấu đã đọc được.'));
+        setError(msg);
       }
+      showToast(msg, 'danger');
     } finally {
       setBusyAlertIds((prev) => {
         if (!prev.has(alertId)) return prev;
@@ -354,10 +357,17 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
         await reload();
       }
     } catch (err) {
-      setError(formatApiError(err, 'Không cập nhật được tất cả cảnh báo.'));
+      const msg = formatApiError(err, 'Không cập nhật được tất cả cảnh báo.');
+      setError(msg);
+      showToast(msg, 'danger');
     } finally {
       setMarkingAll(false);
     }
+  }
+
+  function handlePageChange(nextPage) {
+    setPage(nextPage);
+    window.scrollTo?.({ top: 0, behavior: 'auto' });
   }
 
   const readAllLabel = markingAll
@@ -420,9 +430,7 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
 
         {loading ? (
           <div className="kds-alerts__pad">
-            <div className="kds-banner" role="status">
-              Đang tải cảnh báo...
-            </div>
+            <PageSkeleton label="Đang tải cảnh báo..." variant="list" />
           </div>
         ) : alerts.length === 0 ? (
           <div className={`kds-alerts__pad ${refreshing ? 'kds-refreshing' : ''}`.trim()}>
@@ -471,7 +479,7 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
                 <Button
                   size="compact"
                   disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  onClick={() => handlePageChange(Math.max(1, page - 1))}
                 >
                   Trang trước
                 </Button>
@@ -481,7 +489,7 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
                 <Button
                   size="compact"
                   disabled={page >= pagination.pages}
-                  onClick={() => setPage((p) => Math.min(pagination.pages, p + 1))}
+                  onClick={() => handlePageChange(Math.min(pagination.pages, page + 1))}
                 >
                   Trang sau
                 </Button>

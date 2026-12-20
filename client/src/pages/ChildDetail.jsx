@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { AppRanking } from '../components/charts/AppRanking.jsx';
@@ -11,6 +11,7 @@ import { Badge } from '../components/ui/Badge.jsx';
 import { Card } from '../components/ui/Card.jsx';
 import { ErrorBanner } from '../components/ui/ErrorBanner.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
+import { PageSkeleton, TableSkeleton } from '../components/ui/Skeleton.jsx';
 import { Table } from '../components/ui/Table.jsx';
 import { useAsyncData } from '../hooks/useAsyncData.js';
 import '../styles/components/page-header.css';
@@ -136,10 +137,20 @@ function ChildDetailContent({ childId }) {
     }
   );
 
+  useEffect(() => {
+    document.title = child?.display_name
+      ? `${child.display_name} — KidsGuard`
+      : 'Chi tiết hồ sơ trẻ — KidsGuard';
+  }, [child?.display_name]);
+
   if (childLoading || (usageLoading && !usage && !childError && !usageError)) {
     return (
-      <div className="kds-banner" role="status">
-        Đang tải dữ liệu chi tiết...
+      <div className="kds-detail">
+        <Link to="/children" className="kds-detail__breadcrumb">
+          <Icon name="chevron-left" size={14} />
+          <span>Hồ sơ trẻ</span>
+        </Link>
+        <PageSkeleton label="Đang tải chi tiết hồ sơ trẻ..." variant="detail" />
       </div>
     );
   }
@@ -171,6 +182,7 @@ function ChildDetailContent({ childId }) {
       : child.today_foreground_seconds;
 
   const dailyLimitMinutes = usage?.daily_limit_minutes || null;
+  const isAppsPending = appsLoading || (Boolean(selectedDate) && !appsData && !appsError);
   const dayTotalSeconds = appsError ? 0 : appsData?.total_foreground_seconds || 0;
 
   return (
@@ -229,10 +241,8 @@ function ChildDetailContent({ childId }) {
         >
           {appsError ? (
             <ErrorBanner message={appsError} onRetry={reloadApps} />
-          ) : appsLoading ? (
-            <div className="kds-banner" role="status">
-              Đang tải ứng dụng trong ngày...
-            </div>
+          ) : isAppsPending ? (
+            <TableSkeleton label="Đang tải ứng dụng trong ngày..." rows={4} />
           ) : (
             <div className={appsRefreshing ? 'kds-refreshing' : ''}>
               <AppRanking
@@ -260,11 +270,19 @@ function ChildDetailContent({ childId }) {
         <Card
           className="kds-card--flush kds-detail__app-table-card"
           title={`Chi tiết ứng dụng ngày ${selectedDate || child.today_date}`}
-          subtitle={`Tổng thời lượng: ${formatDuration(dayTotalSeconds)}`}
+          subtitle={
+            isAppsPending
+              ? 'Đang tải tổng thời lượng...'
+              : `Tổng thời lượng: ${formatDuration(dayTotalSeconds)}`
+          }
         >
           {appsError ? (
             <div className="kds-detail__pad">
               <ErrorBanner message={appsError} onRetry={reloadApps} />
+            </div>
+          ) : isAppsPending ? (
+            <div className="kds-detail__pad">
+              <TableSkeleton label="Đang tải bảng ứng dụng..." rows={5} />
             </div>
           ) : (
             <div className={appsRefreshing ? 'kds-refreshing' : ''}>

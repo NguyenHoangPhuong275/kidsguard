@@ -11,6 +11,7 @@ import { ChildMenu } from '../components/ui/ChildMenu.jsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.jsx';
 import { ErrorBanner } from '../components/ui/ErrorBanner.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
+import { PageSkeleton } from '../components/ui/Skeleton.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import { useAsyncData } from '../hooks/useAsyncData.js';
 import '../styles/pages/rules.css';
@@ -171,12 +172,14 @@ export function Rules({ childrenList = [], onDataMutated }) {
           'success'
         );
       } catch (err) {
+        const msg = formatApiError(err, 'Cập nhật trạng thái quy tắc thất bại.');
         if (filterChildIdRef.current === activeFilterChildId) {
           setRules((prev) =>
             prev.map((r) => (r.id === rule.id ? { ...r, enabled: prevEnabled } : r))
           );
-          setError(formatApiError(err, 'Cập nhật trạng thái quy tắc thất bại.'));
+          setError(msg);
         }
+        showToast(msg, 'danger');
       } finally {
         setBusyRuleIds((prev) => {
           if (!prev.has(rule.id)) return prev;
@@ -218,7 +221,9 @@ export function Rules({ childrenList = [], onDataMutated }) {
       setDeleteConfirmOpen(false);
       showToast(`Đã xóa quy tắc ${ruleLabel}.`, 'success');
     } catch (err) {
-      setDeleteError(formatApiError(err, 'Xóa quy tắc thất bại.'));
+      const msg = formatApiError(err, 'Xóa quy tắc thất bại.');
+      setDeleteError(msg);
+      showToast(msg, 'danger');
     } finally {
       setDeleting(false);
     }
@@ -248,13 +253,11 @@ export function Rules({ childrenList = [], onDataMutated }) {
               align="right"
             />
 
-            <span
-              className="kds-rules__create-wrap"
-              title={noChildren ? 'Thêm ít nhất 1 hồ sơ trẻ trước khi tạo quy tắc' : undefined}
-            >
+            <span className="kds-rules__create-wrap">
               <Button
                 variant="primary"
                 disabled={noChildren}
+                aria-describedby={noChildren ? 'kds-rules-no-children-hint' : undefined}
                 onClick={() => {
                   setEditingRule(null);
                   setCreateChildId(filterChildId || childrenList[0]?.id || '');
@@ -264,6 +267,11 @@ export function Rules({ childrenList = [], onDataMutated }) {
                 <Icon name="plus" size={16} />
                 Tạo quy tắc
               </Button>
+              {noChildren && (
+                <span id="kds-rules-no-children-hint" className="kds-sr-only">
+                  Thêm ít nhất 1 hồ sơ trẻ trước khi tạo quy tắc cảnh báo.
+                </span>
+              )}
             </span>
           </>
         }
@@ -272,9 +280,7 @@ export function Rules({ childrenList = [], onDataMutated }) {
       <ErrorBanner message={error} onRetry={reload} className="kds-rules__error" />
 
       {loading ? (
-        <div className="kds-banner" role="status">
-          Đang tải danh sách quy tắc...
-        </div>
+        <PageSkeleton label="Đang tải danh sách quy tắc..." variant="list" />
       ) : rules.length === 0 ? (
         <div className={`kds-empty ${refreshing ? 'kds-refreshing' : ''}`.trim()}>
           <span className="kds-empty__icon" aria-hidden="true">

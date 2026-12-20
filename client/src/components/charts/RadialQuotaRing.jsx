@@ -121,7 +121,10 @@ export function RadialQuotaRing({
         )}
       </svg>
 
-      <span className={`kds-ring__value kds-num ${compactText ? 'kds-ring__value--compact' : ''}`.trim()}>
+      <span
+        aria-hidden="true"
+        className={`kds-ring__value kds-num ${compactText ? 'kds-ring__value--compact' : ''}`.trim()}
+      >
         {hasLimit ? `${safePercent}%` : '—'}
       </span>
     </div>

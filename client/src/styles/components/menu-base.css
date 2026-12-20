@@ -74,9 +74,9 @@
     color var(--kds-dur-fast) var(--kds-ease-out);
 }
 
-.kds-select-menu__trigger:hover:not(:disabled),
-.kds-child-menu__trigger:hover:not(:disabled) {
-  border-color: var(--kds-control-border-hover);
+.kds-select-menu__trigger:active:not(:disabled),
+.kds-child-menu__trigger:active:not(:disabled) {
+  background-color: var(--kds-surface-2);
 }
 
 .kds-select-menu__trigger--open:not(:disabled),
@@ -93,20 +93,15 @@
   background-color: var(--kds-glass-bg);
 }
 
-/* Preserve 44px accessible touch target around compact 38px triggers */
+/* Preserve >= 44px accessible touch target (36px padding box + 8px = 44px) */
 .kds-child-menu__trigger--compact::after,
 .kds-account-menu__trigger::after {
   content: '';
   position: absolute;
-  top: -3px;
-  bottom: -3px;
+  top: -4px;
+  bottom: -4px;
   left: 0;
   right: 0;
-}
-
-.kds-child-menu__trigger--compact:hover:not(:disabled) {
-  border-color: var(--kds-control-border-hover);
-  background-color: var(--kds-surface);
 }
 
 .kds-child-menu__trigger--compact.kds-child-menu__trigger--open:not(:disabled) {
@@ -180,18 +175,10 @@
     color var(--kds-dur-fast) var(--kds-ease-out);
 }
 
-.kds-select-menu__trigger:hover:not(:disabled) .kds-select-menu__chevron,
 .kds-select-menu__chevron--open,
-.kds-child-menu__trigger:hover:not(:disabled) .kds-child-menu__chevron,
 .kds-child-menu__chevron--open,
-.kds-account-menu__trigger:hover .kds-account-menu__chevron,
 .kds-account-menu__chevron--open {
   color: var(--kds-accent);
-}
-
-.kds-select-menu__chevron--open,
-.kds-child-menu__chevron--open,
-.kds-account-menu__chevron--open {
   transform: rotate(180deg);
 }
 
@@ -202,6 +189,9 @@
   z-index: var(--kds-z-popover);
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--kds-border-strong) transparent;
   padding: 6px;
   background-color: var(--kds-glass-popover);
   backdrop-filter: var(--kds-glass-blur);
@@ -210,6 +200,27 @@
   border-radius: 14px;
   box-shadow: var(--kds-shadow-popover);
   animation: kds-menu-in 150ms var(--kds-ease-out) both;
+}
+
+@supports not (scrollbar-width: thin) {
+  .kds-select-menu__panel::-webkit-scrollbar,
+  .kds-child-menu__panel::-webkit-scrollbar,
+  .kds-account-menu__panel::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .kds-select-menu__panel::-webkit-scrollbar-track,
+  .kds-child-menu__panel::-webkit-scrollbar-track,
+  .kds-account-menu__panel::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .kds-select-menu__panel::-webkit-scrollbar-thumb,
+  .kds-child-menu__panel::-webkit-scrollbar-thumb,
+  .kds-account-menu__panel::-webkit-scrollbar-thumb {
+    background-color: var(--kds-border-strong);
+    border-radius: var(--kds-radius-pill);
+  }
 }
 
 .kds-select-menu__panel--top,
@@ -246,6 +257,11 @@
   transition:
     background-color var(--kds-dur-fast) var(--kds-ease-out),
     color var(--kds-dur-fast) var(--kds-ease-out);
+}
+
+.kds-select-menu__option:active:not(:disabled),
+.kds-child-menu__option:active {
+  background-color: var(--kds-surface-2);
 }
 
 .kds-select-menu__option:focus,
@@ -308,4 +324,44 @@
   height: 16px;
   flex-shrink: 0;
   color: var(--kds-accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .kds-select-menu__trigger:hover:not(:disabled),
+  .kds-child-menu__trigger:hover:not(:disabled) {
+    border-color: var(--kds-control-border-hover);
+  }
+
+  .kds-child-menu__trigger--compact:hover:not(:disabled) {
+    border-color: var(--kds-control-border-hover);
+    background-color: var(--kds-surface);
+  }
+
+  .kds-select-menu__trigger:hover:not(:disabled) .kds-select-menu__chevron,
+  .kds-child-menu__trigger:hover:not(:disabled) .kds-child-menu__chevron,
+  .kds-account-menu__trigger:hover .kds-account-menu__chevron {
+    color: var(--kds-accent);
+  }
+}
+
+@media (forced-colors: active) {
+  .kds-select-menu__trigger,
+  .kds-child-menu__trigger,
+  .kds-account-menu__trigger {
+    border: 1px solid ButtonText;
+  }
+
+  .kds-select-menu__panel,
+  .kds-child-menu__panel,
+  .kds-account-menu__panel {
+    border: 2px solid CanvasText;
+  }
+
+  .kds-select-menu__option--active:not(:disabled),
+  .kds-child-menu__option--active,
+  .kds-select-menu__option--selected,
+  .kds-child-menu__option--selected {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }

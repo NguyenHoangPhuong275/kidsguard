@@ -270,4 +270,61 @@ describe('ChildDetail page', () => {
     });
     expect(screen.getByText('Ứng dụng ngày 2026-12-19')).toBeInTheDocument();
   });
+
+  it('renders back link and PageSkeleton while loading, syncs document.title, and gates apps Table behind TableSkeleton without false empty flash', async () => {
+    let resolveChild;
+    let resolveUsage;
+    let resolveApps;
+
+    vi.spyOn(api, 'getChild').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveChild = resolve;
+        })
+    );
+    vi.spyOn(api, 'getChildUsage').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveUsage = resolve;
+        })
+    );
+    vi.spyOn(api, 'getChildApps').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveApps = resolve;
+        })
+    );
+
+    renderChildDetail();
+
+    // During initial childLoading: back link to /children and PageSkeleton status are immediately available
+    expect(screen.getByRole('link', { name: /Hồ sơ trẻ/i })).toHaveAttribute('href', '/children');
+    expect(screen.getByRole('status')).toHaveTextContent('Đang tải chi tiết hồ sơ trẻ...');
+    expect(document.title).toBe('Chi tiết hồ sơ trẻ — KidsGuard');
+
+    // Resolve child + usage while apps fetch is STILL pending
+    resolveChild({ data: BASE_CHILD });
+    resolveUsage(makeUsage({ to: '2026-12-20' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Minh Anh' })).toBeInTheDocument();
+    });
+    expect(document.title).toBe('Minh Anh — KidsGuard');
+
+    // P0 #5: Bottom apps Table & subtitle MUST show skeleton and NEVER flash empty state or "0 phút" while loading
+    expect(screen.getByText('Đang tải tổng thời lượng...')).toBeInTheDocument();
+    expect(screen.getByText('Đang tải bảng ứng dụng...')).toBeInTheDocument();
+    expect(screen.getByText('Đang tải ứng dụng trong ngày...')).toBeInTheDocument();
+    expect(screen.queryByText('Chưa có ứng dụng nào trong ngày này.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tổng thời lượng: 0 phút')).not.toBeInTheDocument();
+
+    // Once apps resolves genuinely empty, real empty state renders cleanly
+    resolveApps({ date: '2026-12-20', total_foreground_seconds: 0, apps: [] });
+
+    await waitFor(() => {
+      expect(screen.getByText('Chưa có ứng dụng nào trong ngày này.')).toBeInTheDocument();
+      expect(screen.getByText('Tổng thời lượng: 0 phút')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Đang tải bảng ứng dụng...')).not.toBeInTheDocument();
+  });
 });

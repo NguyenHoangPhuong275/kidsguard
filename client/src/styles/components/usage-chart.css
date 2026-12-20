@@ -76,11 +76,80 @@
   background: linear-gradient(135deg, #fb7185 0%, #e11d48 100%);
 }
 
+.kds-usage-chart__frame-outer {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: auto 0;
+}
+
+.kds-usage-chart__frame-outer::before,
+.kds-usage-chart__frame-outer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 6px;
+  width: 24px;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity var(--kds-dur-fast) var(--kds-ease-out);
+}
+
+.kds-usage-chart__frame-outer::before {
+  left: 0;
+  background: linear-gradient(90deg, var(--kds-surface) 0%, rgba(255, 255, 255, 0) 100%);
+}
+
+.kds-usage-chart__frame-outer::after {
+  right: 0;
+  background: linear-gradient(270deg, var(--kds-surface) 0%, rgba(255, 255, 255, 0) 100%);
+}
+
+.kds-usage-chart__frame-outer.kds-usage-chart__frame--shadow-left::before,
+.kds-usage-chart__frame-outer:has(> .kds-usage-chart__frame--shadow-left)::before {
+  opacity: 1;
+}
+
+.kds-usage-chart__frame-outer.kds-usage-chart__frame--shadow-right::after,
+.kds-usage-chart__frame-outer:has(> .kds-usage-chart__frame--shadow-right)::after {
+  opacity: 1;
+}
+
 .kds-usage-chart__frame {
   width: 100%;
   max-width: 100%;
   min-width: 0;
   margin: auto 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--kds-border-strong) transparent;
+}
+
+@supports not (scrollbar-width: thin) {
+  .kds-usage-chart__frame::-webkit-scrollbar {
+    height: 6px;
+  }
+
+  .kds-usage-chart__frame::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .kds-usage-chart__frame::-webkit-scrollbar-thumb {
+    background-color: var(--kds-border-strong);
+    border-radius: var(--kds-radius-pill);
+  }
+}
+
+.kds-usage-chart__swipe-hint {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--kds-ink-3);
+  text-align: right;
 }
 
 .kds-usage-chart__svg {
@@ -167,10 +236,6 @@
   fill: transparent;
 }
 
-.kds-usage-chart__col:hover .kds-usage-chart__col-bg {
-  fill: var(--kds-chart-col-hover);
-}
-
 .kds-usage-chart__col-bg--selected {
   fill: var(--kds-chart-col-selected);
 }
@@ -203,11 +268,6 @@
   transition: opacity var(--kds-dur-fast) var(--kds-ease-out);
 }
 
-.kds-usage-chart__svg:has(.kds-usage-chart__col:hover) .kds-usage-chart__col:not(:hover) .kds-usage-chart__base,
-.kds-usage-chart__svg:has(.kds-usage-chart__col:hover) .kds-usage-chart__col:not(:hover) .kds-usage-chart__excess {
-  opacity: 0.78;
-}
-
 .kds-usage-chart__seam {
   fill: var(--kds-surface);
   pointer-events: none;
@@ -227,7 +287,18 @@
   pointer-events: none;
 }
 
-@media (min-width: 768px) {
+@media (hover: hover) and (pointer: fine) {
+  .kds-usage-chart__col:hover .kds-usage-chart__col-bg {
+    fill: var(--kds-chart-col-hover);
+  }
+
+  .kds-usage-chart__svg:has(.kds-usage-chart__col:hover) .kds-usage-chart__col:not(:hover) .kds-usage-chart__base,
+  .kds-usage-chart__svg:has(.kds-usage-chart__col:hover) .kds-usage-chart__col:not(:hover) .kds-usage-chart__excess {
+    opacity: 0.78;
+  }
+}
+
+@media (min-width: 641px) {
   .kds-usage-chart__bar {
     flex-wrap: nowrap;
   }
@@ -237,14 +308,65 @@
   }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .kds-usage-chart__frame {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
     padding: 0 4px 6px 0;
   }
 
   .kds-usage-chart__svg {
     min-width: 520px;
+  }
+}
+
+@media (forced-colors: active) {
+  .kds-usage-chart__swatch--base {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+
+  .kds-usage-chart__swatch--excess {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .kds-usage-chart__grid {
+    stroke: GrayText;
+  }
+
+  .kds-usage-chart__baseline {
+    stroke: CanvasText;
+  }
+
+  .kds-usage-chart__base {
+    fill: Highlight;
+  }
+
+  .kds-usage-chart__excess {
+    fill: CanvasText;
+  }
+
+  .kds-usage-chart__limit-line {
+    stroke: CanvasText;
+    opacity: 1;
+  }
+
+  .kds-usage-chart__limit-badge {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+
+  .kds-usage-chart__limit-label {
+    fill: CanvasText;
+  }
+
+  .kds-usage-chart__col-bg--selected {
+    fill: Canvas;
+    stroke: Highlight;
+    stroke-width: 1.5;
+  }
+
+  .kds-usage-chart__sel-dot,
+  .kds-usage-chart__zero-selected {
+    fill: Highlight;
   }
 }

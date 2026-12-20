@@ -260,4 +260,56 @@ describe('api/client.js wrapper', () => {
     });
     expect(onUnauthorized).not.toHaveBeenCalled();
   });
+
+  it('fast-fails with NETWORK_OFFLINE without calling fetch when navigator.onLine is false', async () => {
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(apiRequest('/api/overview')).rejects.toMatchObject({
+      status: 0,
+      code: 'NETWORK_OFFLINE',
+      message: expect.stringContaining('Không có kết nối mạng'),
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('maps backend field keys to Vietnamese parent-facing labels in formatApiError with zero raw field leakage', () => {
+    const formatted = formatApiError({
+      message: 'Dữ liệu không hợp lệ.',
+      details: [
+        { field: 'target_package', message: 'Sai định dạng' },
+        { field: 'display_name', message: 'Không được để trống' },
+        { field: 'google_email', message: 'Email không hợp lệ' },
+        { field: 'birth_year', message: 'Ngoài phạm vi' },
+        { field: 'timezone', message: 'Múi giờ không hỗ trợ' },
+        { field: 'body.primary_source', message: 'Nguồn không hợp lệ' },
+        { field: '/config/limit_minutes', message: 'Phải từ 1 đến 1440' },
+        { field: 'config.start_time', message: 'Thiếu giờ bắt đầu' },
+        { field: 'config.end_time', message: 'Thiếu giờ kết thúc' },
+        { field: 'config.days_of_week', message: 'Chọn ít nhất 1 ngày' },
+        { field: 'child_id', message: 'Thiếu trẻ' },
+      ],
+    });
+
+    expect(formatted).toContain('Mã gói ứng dụng: Sai định dạng');
+    expect(formatted).toContain('Tên hiển thị: Không được để trống');
+    expect(formatted).toContain('Email tài khoản Google: Email không hợp lệ');
+    expect(formatted).toContain('Năm sinh: Ngoài phạm vi');
+    expect(formatted).toContain('Múi giờ: Múi giờ không hỗ trợ');
+    expect(formatted).toContain('Nguồn dữ liệu mặc định: Nguồn không hợp lệ');
+    expect(formatted).toContain('Giới hạn phút: Phải từ 1 đến 1440');
+    expect(formatted).toContain('Giờ bắt đầu: Thiếu giờ bắt đầu');
+    expect(formatted).toContain('Giờ kết thúc: Thiếu giờ kết thúc');
+    expect(formatted).toContain('Ngày áp dụng: Chọn ít nhất 1 ngày');
+    expect(formatted).toContain('Hồ sơ trẻ: Thiếu trẻ');
+
+    expect(formatted).not.toContain('target_package');
+    expect(formatted).not.toContain('display_name');
+    expect(formatted).not.toContain('google_email');
+    expect(formatted).not.toContain('birth_year');
+    expect(formatted).not.toContain('primary_source');
+    expect(formatted).not.toContain('limit_minutes');
+    expect(formatted).not.toContain('child_id');
+  });
 });

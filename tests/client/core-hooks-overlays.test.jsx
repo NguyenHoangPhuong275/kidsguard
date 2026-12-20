@@ -1,11 +1,13 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { lazy, Suspense, useState } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../client/src/App.jsx';
 import { api, apiRequest, getCsrfToken, setCsrfToken } from '../../client/src/api/client.js';
 import { AccountMenu } from '../../client/src/components/layout/AccountMenu.jsx';
+import { AppLayout } from '../../client/src/components/layout/AppLayout.jsx';
 import { Sidebar } from '../../client/src/components/layout/Sidebar.jsx';
+import { ChildMenu } from '../../client/src/components/ui/ChildMenu.jsx';
 import { Dialog } from '../../client/src/components/ui/Dialog.jsx';
 import { ErrorBoundary } from '../../client/src/components/ui/ErrorBoundary.jsx';
 import {
@@ -14,9 +16,11 @@ import {
 } from '../../client/src/components/ui/floatingMenu.js';
 import { SegmentedControl } from '../../client/src/components/ui/SegmentedControl.jsx';
 import { SelectMenu } from '../../client/src/components/ui/SelectMenu.jsx';
+import { Table } from '../../client/src/components/ui/Table.jsx';
 import { ToastProvider, useToast } from '../../client/src/components/ui/Toast.jsx';
 import { useAsyncData } from '../../client/src/hooks/useAsyncData.js';
 import { findNextEnabledIndex } from '../../client/src/hooks/useListboxNavigation.js';
+import { useOnlineStatus } from '../../client/src/hooks/useOnlineStatus.js';
 
 describe('SegmentedControl sliding thumb animation persistence', () => {
   afterEach(() => {
@@ -378,10 +382,203 @@ describe('Floating popovers, AccountMenu, Sidebar mobile drawer, and Dialog busy
     expect(res.placement).toBe('top');
     expect(Number.parseInt(res.style.left, 10)).toBeGreaterThanOrEqual(8);
     expect(Number.parseInt(res.style.left, 10) + Number.parseInt(res.style.width, 10)).toBeLessThanOrEqual(352);
-    expect(res.style.bottom).toBe(`${600 - 520 + 6}px`);
+    expect(res.style.top).toBe(`${520 - 6 - 240}px`);
+    expect(res.style.bottom).toBeUndefined();
     expect(Number.parseInt(res.style.maxHeight, 10)).toBeLessThanOrEqual(280);
     expect(areFloatingPositionsEqual(res, { ...res, style: { ...res.style } })).toBe(true);
     expect(areFloatingPositionsEqual(res, { ...res, placement: 'bottom' })).toBe(false);
+  });
+
+  it('computeFloatingMenuStyle respects mocked window.visualViewport (height, offsetTop, offsetLeft) and mobile BottomNav reserve', () => {
+    vi.stubGlobal('visualViewport', {
+      offsetLeft: 24,
+      offsetTop: 120,
+      width: 390,
+      height: 420,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+
+    // Trigger near bottom of shrunk soft-keyboard visualViewport (visible range: y=120..540, x=24..414)
+    const triggerNearVvBottom = {
+      getBoundingClientRect: () => ({
+        left: 340,
+        right: 410,
+        top: 470,
+        bottom: 514,
+        width: 70,
+        height: 44,
+      }),
+    };
+
+    const flipped = computeFloatingMenuStyle(triggerNearVvBottom, { scrollHeight: 200 }, {
+      align: 'right',
+      minWidth: 220,
+      maxWidth: 320,
+      margin: 8,
+      gap: 6,
+    });
+    expect(flipped.placement).toBe('top');
+    expect(flipped.style.bottom).toBeUndefined();
+    const leftPx = Number.parseInt(flipped.style.left, 10);
+    const widthPx = Number.parseInt(flipped.style.width, 10);
+    const topPx = Number.parseInt(flipped.style.top, 10);
+    expect(leftPx).toBeGreaterThanOrEqual(24 + 8);
+    expect(leftPx + widthPx).toBeLessThanOrEqual(24 + 390 - 8);
+    expect(topPx).toBe(470 - 6 - 200);
+    expect(topPx).toBeGreaterThanOrEqual(120 + 8);
+
+    // Tall portrait phone (vw <= 640 && vh > 500) reserves 56px for BottomNav (visibleBottom = 120 + 800 - 56 = 864)
+    vi.stubGlobal('visualViewport', {
+      offsetLeft: 0,
+      offsetTop: 120,
+      width: 390,
+      height: 800,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    const triggerAboveBottomNav = {
+      getBoundingClientRect: () => ({
+        left: 16,
+        right: 260,
+        top: 760,
+        bottom: 804,
+        width: 244,
+        height: 44,
+      }),
+    };
+    const portraitRes = computeFloatingMenuStyle(triggerAboveBottomNav, { scrollHeight: 180 }, {
+      align: 'left',
+      minWidth: 220,
+      maxWidth: 320,
+      margin: 8,
+      gap: 6,
+    });
+    expect(portraitRes.placement).toBe('top');
+    expect(Number.parseInt(portraitRes.style.top, 10)).toBe(760 - 6 - 180);
+  });
+
+  it('touch backdrop race: dismissing an open SelectMenu inside Dialog does NOT close Dialog', () => {
+    vi.useFakeTimers();
+    try {
+      const onClose = vi.fn();
+      render(
+        <Dialog open title="Sửa quy tắc" onClose={onClose}>
+          <SelectMenu
+            ariaLabel="Loại quy tắc"
+            value="daily_limit"
+            onChange={vi.fn()}
+            options={[
+              { value: 'daily_limit', label: 'Giới hạn ngày' },
+              { value: 'app_limit', label: 'Giới hạn ứng dụng' },
+            ]}
+          />
+        </Dialog>
+      );
+
+      const trigger = screen.getByRole('combobox', { name: 'Loại quy tắc' });
+      fireEvent.click(trigger);
+      const listbox = screen.getByRole('listbox', { name: 'Loại quy tắc' });
+      expect(listbox).toHaveAttribute('data-kds-popover', 'true');
+
+      const backdrop = document.querySelector('.kds-dialog__backdrop');
+      expect(backdrop).toBeInTheDocument();
+
+      // Mobile touch tap sequence on backdrop: touchstart closes popover first, followed by synthetic pointer/mouse/click
+      fireEvent.touchStart(backdrop);
+      fireEvent.pointerDown(backdrop);
+      fireEvent.mouseDown(backdrop);
+      fireEvent.click(backdrop);
+
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByRole('dialog', { name: 'Sửa quy tắc' })).toBeInTheDocument();
+
+      // After popover exit + 350ms race window elapses, tapping backdrop directly closes Dialog
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      fireEvent.pointerDown(backdrop);
+      fireEvent.mouseDown(backdrop);
+      fireEvent.click(backdrop);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('supports Vietnamese IME-safe type-ahead in SelectMenu and ChildMenu and ignores isComposing events', () => {
+    vi.useFakeTimers();
+    try {
+      const onTzChange = vi.fn();
+      const onChildChange = vi.fn();
+
+      render(
+        <div>
+          <SelectMenu
+            ariaLabel="Múi giờ"
+            value="Asia/Ho_Chi_Minh"
+            onChange={onTzChange}
+            options={[
+              { value: 'Asia/Ho_Chi_Minh', label: 'Asia/Ho_Chi_Minh' },
+              { value: 'Asia/Tokyo', label: 'Asia/Tokyo' },
+              { value: 'America/New_York', label: 'America/New_York' },
+            ]}
+          />
+          <ChildMenu
+            ariaLabel="Chọn hồ sơ trẻ"
+            value=""
+            allowEmpty
+            onChange={onChildChange}
+            childrenList={[
+              { id: '1', display_name: 'Minh Anh', is_demo: false },
+              { id: '2', display_name: 'Bảo An', is_demo: false },
+              { id: '3', display_name: 'Đức Huy', is_demo: true },
+            ]}
+          />
+        </div>
+      );
+
+      // 1. SelectMenu IANA segment match ("tokyo" -> "Asia/Tokyo") & IME guard
+      const tzTrigger = screen.getByRole('combobox', { name: 'Múi giờ' });
+      fireEvent.keyDown(tzTrigger, { key: 't', isComposing: true });
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      fireEvent.keyDown(tzTrigger, { key: 'Process', keyCode: 229 });
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+      for (const ch of 'tokyo') {
+        fireEvent.keyDown(tzTrigger, { key: ch });
+      }
+      expect(screen.getByRole('listbox', { name: 'Múi giờ' })).toBeInTheDocument();
+      fireEvent.keyDown(tzTrigger, { key: 'Enter' });
+      expect(onTzChange).toHaveBeenCalledWith('Asia/Tokyo');
+
+      // 2. ChildMenu Vietnamese diacritic folding ("bao" -> "Bảo An", "duc" -> "Đức Huy")
+      const childTrigger = screen.getByRole('combobox', { name: 'Chọn hồ sơ trẻ' });
+      for (const ch of 'bao') {
+        fireEvent.keyDown(childTrigger, { key: ch });
+      }
+      expect(screen.getByRole('listbox', { name: 'Chọn hồ sơ trẻ' })).toBeInTheDocument();
+      // Space inside active type-ahead buffer extends buffer ("bao an") rather than prematurely selecting
+      fireEvent.keyDown(childTrigger, { key: ' ' });
+      fireEvent.keyDown(childTrigger, { key: 'a' });
+      fireEvent.keyDown(childTrigger, { key: 'n' });
+      expect(onChildChange).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(childTrigger, { key: 'Enter' });
+      expect(onChildChange).toHaveBeenCalledWith('2');
+
+      act(() => {
+        vi.advanceTimersByTime(650);
+      });
+      for (const ch of 'duc') {
+        fireEvent.keyDown(childTrigger, { key: ch });
+      }
+      fireEvent.keyDown(childTrigger, { key: 'Enter' });
+      expect(onChildChange).toHaveBeenCalledWith('3');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('SelectMenu + useFloatingPopover + useListboxNavigation guard no-op re-select, blur on outside click, and skip disabled options', () => {
@@ -610,10 +807,236 @@ describe('ToastProvider overflow eviction', () => {
     expect(screen.queryByText('Thông báo 2')).not.toBeInTheDocument();
     expect(screen.getAllByRole('status')).toHaveLength(2);
 
-    // Remaining auto-dismiss after default duration + exit duration
+    // Warn toast auto-dismisses after default 3200ms + exit, while danger toast persists until 5000ms
     act(() => {
       vi.advanceTimersByTime(3500);
     });
+    expect(screen.queryByText('Thông báo 3')).not.toBeInTheDocument();
+    expect(screen.getByText('Thông báo 4')).toBeInTheDocument();
+
+    // Hovering pauses danger toast auto-dismiss; leaving resumes and dismisses cleanly
+    const dangerToast = screen.getByText('Thông báo 4').closest('[role="status"]');
+    fireEvent.mouseEnter(dangerToast);
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(screen.getByText('Thông báo 4')).toBeInTheDocument();
+
+    fireEvent.mouseLeave(dangerToast);
+    act(() => {
+      vi.advanceTimersByTime(2500);
+    });
     expect(screen.queryAllByRole('status')).toHaveLength(0);
+  });
+});
+
+describe('Online status, AppLayout landmarks/BottomNav, and Table overflow shadows', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('useOnlineStatus tracks offline/online transitions, invokes onReconnect, and useAsyncData auto-reloads errored hooks on online', async () => {
+    const onReconnect = vi.fn();
+    let onlineVal = true;
+    vi.spyOn(window.navigator, 'onLine', 'get').mockImplementation(() => onlineVal);
+
+    let attempt = 0;
+    const fetcher = vi.fn(async () => {
+      attempt += 1;
+      if (attempt === 1) throw new Error('Mất kết nối');
+      return 'recovered-data';
+    });
+
+    function Harness() {
+      const isOnline = useOnlineStatus(onReconnect);
+      const { data, error } = useAsyncData(fetcher, [], { initialData: '' });
+      return (
+        <div>
+          <span data-testid="online">{String(isOnline)}</span>
+          <span data-testid="data">{data}</span>
+          <span data-testid="error">{error}</span>
+        </div>
+      );
+    }
+
+    render(<Harness />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('error')).toHaveTextContent('Mất kết nối');
+    });
+    expect(screen.getByTestId('online')).toHaveTextContent('true');
+
+    act(() => {
+      onlineVal = false;
+      window.dispatchEvent(new Event('offline'));
+    });
+    expect(screen.getByTestId('online')).toHaveTextContent('false');
+    expect(onReconnect).not.toHaveBeenCalled();
+
+    act(() => {
+      onlineVal = true;
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(screen.getByTestId('online')).toHaveTextContent('true');
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('data')).toHaveTextContent('recovered-data');
+      expect(screen.getByTestId('error')).toHaveTextContent('');
+    });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('AppLayout renders skip-link, #main-content, dynamic document.title, route announcer, offline banner, and responsive BottomNav', () => {
+    let isMobileBottomNav = false;
+    const listeners = new Map();
+
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query) => ({
+        get matches() {
+          if (query.includes('max-width: 640px')) return isMobileBottomNav;
+          if (query.includes('min-width: 1041px')) return !isMobileBottomNav;
+          return false;
+        },
+        addEventListener: (_evt, cb) => {
+          listeners.set(query, cb);
+        },
+        removeEventListener: vi.fn(),
+      }))
+    );
+
+    const parent = { name: 'Phụ huynh', email: 'p@example.com', timezone: 'Asia/Ho_Chi_Minh' };
+    const { container, unmount } = render(
+      <MemoryRouter initialEntries={['/rules']}>
+        <Routes>
+          <Route
+            element={
+              <AppLayout
+                parent={parent}
+                childrenList={[{ id: '1', display_name: 'Bé An', is_demo: false }]}
+                unreadAlertsCount={5}
+                onLogout={vi.fn()}
+              />
+            }
+          >
+            <Route path="/" element={<div>Trang tổng quan</div>} />
+            <Route path="/rules" element={<div>Trang quy tắc</div>} />
+            <Route path="/alerts" element={<div>Trang cảnh báo</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    );
+
+    // Skip-link & main landmark
+    const skipLink = screen.getByRole('link', { name: 'Bỏ qua tới nội dung chính' });
+    expect(skipLink).toHaveAttribute('href', '#main-content');
+    expect(skipLink).toHaveClass('kds-skip-link');
+    const main = screen.getByRole('main');
+    expect(main).toHaveAttribute('id', 'main-content');
+    expect(main).toHaveAttribute('tabindex', '-1');
+
+    // Dynamic document.title & sr-only route announcer
+    expect(document.title).toBe('Quy tắc cảnh báo — KidsGuard');
+    const announcer = container.querySelector('.kds-sr-only[aria-live="polite"]');
+    expect(announcer).toHaveTextContent('Quy tắc cảnh báo');
+
+    // Desktop: BottomNav is NOT mounted
+    expect(
+      screen.queryByRole('navigation', { name: 'Thanh điều hướng nhanh' })
+    ).not.toBeInTheDocument();
+
+    // Switch matchMedia to mobile portrait <= 640px -> BottomNav mounts with unread badge
+    act(() => {
+      isMobileBottomNav = true;
+      for (const [query, cb] of listeners.entries()) {
+        if (query.includes('max-width: 640px')) cb({ matches: true });
+      }
+    });
+    const bottomNav = screen.getByRole('navigation', { name: 'Thanh điều hướng nhanh' });
+    expect(bottomNav).toBeInTheDocument();
+    expect(bottomNav.querySelector('.kds-bottom-nav__badge')).toHaveTextContent('5');
+
+    // Navigating via BottomNav updates document.title and route announcer
+    fireEvent.click(within(bottomNav).getByRole('link', { name: /Cảnh báo \(5 chưa đọc\)/i }));
+    expect(document.title).toBe('Cảnh báo — KidsGuard');
+    expect(announcer).toHaveTextContent('Cảnh báo');
+
+    // Offline event displays sticky .kds-offline-banner
+    act(() => {
+      window.dispatchEvent(new Event('offline'));
+    });
+    expect(container.querySelector('.kds-offline-banner[role="alert"]')).toBeInTheDocument();
+
+    unmount();
+  });
+
+  it('Table detects horizontal overflow via ResizeObserver to toggle conditional tabIndex, scroll shadows, and swipe hint', () => {
+    let resizeCb = null;
+    class MockResizeObserver {
+      constructor(cb) {
+        resizeCb = cb;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+
+    let scrollWidthVal = 400;
+    let clientWidthVal = 400;
+    let scrollLeftVal = 0;
+
+    const { container } = render(
+      <Table
+        ariaLabel="Bảng ứng dụng"
+        columns={[
+          { key: 'name', label: 'Ứng dụng' },
+          { key: 'mins', label: 'Thời gian', align: 'right' },
+        ]}
+        rows={[{ name: 'YouTube', mins: '45 phút' }]}
+        rowKey={(r) => r.name}
+      />
+    );
+
+    const region = screen.getByRole('region', { name: 'Bảng ứng dụng' });
+    const tableEl = screen.getByRole('table', { name: 'Bảng ứng dụng' });
+    expect(tableEl).toBeInTheDocument();
+
+    // Non-overflowing: no tabIndex, no scroll shadows, no swipe hint
+    expect(region).not.toHaveAttribute('tabindex');
+    expect(region).not.toHaveClass('kds-table-wrap--shadow-left');
+    expect(region).not.toHaveClass('kds-table-wrap--shadow-right');
+    expect(container.querySelector('.kds-table-scroll-hint')).toBeNull();
+
+    // Simulate horizontal overflow (640px > 320px) at scrollLeft = 0
+    Object.defineProperty(region, 'scrollWidth', { configurable: true, get: () => scrollWidthVal });
+    Object.defineProperty(region, 'clientWidth', { configurable: true, get: () => clientWidthVal });
+    Object.defineProperty(region, 'scrollLeft', { configurable: true, get: () => scrollLeftVal });
+
+    scrollWidthVal = 640;
+    clientWidthVal = 320;
+    scrollLeftVal = 0;
+
+    act(() => {
+      resizeCb?.();
+    });
+
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region).not.toHaveClass('kds-table-wrap--shadow-left');
+    expect(region).toHaveClass('kds-table-wrap--shadow-right');
+    expect(container.querySelector('.kds-table-scroll-hint')).toBeInTheDocument();
+
+    // Scroll to middle -> both left and right shadows active
+    scrollLeftVal = 120;
+    fireEvent.scroll(region);
+    expect(region).toHaveClass('kds-table-wrap--shadow-left');
+    expect(region).toHaveClass('kds-table-wrap--shadow-right');
+
+    // Scroll to right edge -> only left shadow active
+    scrollLeftVal = 320;
+    fireEvent.scroll(region);
+    expect(region).toHaveClass('kds-table-wrap--shadow-left');
+    expect(region).not.toHaveClass('kds-table-wrap--shadow-right');
   });
 });

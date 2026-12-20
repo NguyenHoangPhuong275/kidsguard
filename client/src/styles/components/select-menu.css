@@ -27,3 +27,9 @@
 .kds-select-menu__opt-label {
   line-height: 1.35;
 }
+
+@media (pointer: coarse), (max-width: 1040px) {
+  .kds-select-menu__option {
+    min-height: var(--kds-control-height);
+  }
+}

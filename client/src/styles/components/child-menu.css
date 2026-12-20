@@ -48,3 +48,9 @@
 .kds-child-menu__opt-name {
   line-height: 1.3;
 }
+
+@media (pointer: coarse), (max-width: 1040px) {
+  .kds-child-menu__option {
+    min-height: var(--kds-control-height);
+  }
+}

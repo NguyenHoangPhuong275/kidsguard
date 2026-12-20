@@ -21,14 +21,11 @@
     color var(--kds-dur-fast) var(--kds-ease-out);
 }
 
-.kds-account-menu__trigger:hover {
-  background-color: var(--kds-surface);
-  border-color: var(--kds-border);
-  box-shadow: var(--kds-shadow-control);
+.kds-account-menu__trigger:active {
+  background-color: var(--kds-surface-2);
 }
 
-.kds-account-menu__trigger--open,
-.kds-account-menu__trigger--open:hover {
+.kds-account-menu__trigger--open {
   background-color: var(--kds-surface);
   border-color: var(--kds-control-border-hover);
   box-shadow: 0 0 0 2px var(--kds-accent-glow);
@@ -110,9 +107,8 @@
     color var(--kds-dur-fast) var(--kds-ease-out);
 }
 
-.kds-account-menu__item:hover {
+.kds-account-menu__item:active {
   background-color: var(--kds-surface-2);
-  color: var(--kds-ink);
   text-decoration: none;
 }
 
@@ -126,10 +122,6 @@
   transition: color var(--kds-dur-fast) var(--kds-ease-out);
 }
 
-.kds-account-menu__item:hover .kds-account-menu__item-icon {
-  color: var(--kds-ink);
-}
-
 .kds-account-menu__item--danger {
   color: var(--kds-danger-ink);
 }
@@ -138,13 +130,48 @@
   color: var(--kds-danger-ink);
 }
 
-.kds-account-menu__item--danger:hover {
+.kds-account-menu__item--danger:active {
   background-color: var(--kds-danger-soft);
   color: var(--kds-danger);
 }
 
-.kds-account-menu__item--danger:hover .kds-account-menu__item-icon {
-  color: var(--kds-danger);
+@media (hover: hover) and (pointer: fine) {
+  .kds-account-menu__trigger:hover {
+    background-color: var(--kds-surface);
+    border-color: var(--kds-border);
+    box-shadow: var(--kds-shadow-control);
+  }
+
+  .kds-account-menu__trigger--open:hover {
+    background-color: var(--kds-surface);
+    border-color: var(--kds-control-border-hover);
+    box-shadow: 0 0 0 2px var(--kds-accent-glow);
+  }
+
+  .kds-account-menu__item:hover {
+    background-color: var(--kds-surface-2);
+    color: var(--kds-ink);
+    text-decoration: none;
+  }
+
+  .kds-account-menu__item:hover .kds-account-menu__item-icon {
+    color: var(--kds-ink);
+  }
+
+  .kds-account-menu__item--danger:hover {
+    background-color: var(--kds-danger-soft);
+    color: var(--kds-danger);
+  }
+
+  .kds-account-menu__item--danger:hover .kds-account-menu__item-icon {
+    color: var(--kds-danger);
+  }
+}
+
+@media (pointer: coarse), (max-width: 1040px) {
+  .kds-account-menu__item {
+    min-height: var(--kds-control-height);
+  }
 }
 
 @media (max-width: 1120px) {

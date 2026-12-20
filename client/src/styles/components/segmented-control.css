@@ -51,7 +51,7 @@
   transition: color var(--kds-dur-fast) var(--kds-ease-out);
 }
 
-.kds-segment__btn:hover:not(.kds-segment__btn--active) {
+.kds-segment__btn:active {
   color: var(--kds-ink);
 }
 
@@ -70,6 +70,23 @@
   z-index: 2;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .kds-segment__btn:hover:not(.kds-segment__btn--active) {
+    color: var(--kds-ink);
+  }
+}
+
+@media (pointer: coarse), (max-width: 1040px) {
+  .kds-segment {
+    height: auto;
+    min-height: 52px;
+  }
+
+  .kds-segment__btn {
+    min-height: var(--kds-control-height);
+  }
+}
+
 @media (max-width: 640px) {
   .kds-segment {
     width: 100%;
@@ -78,5 +95,24 @@
   .kds-segment__btn {
     flex: 1;
     padding: 0 8px;
+  }
+}
+
+@media (forced-colors: active) {
+  .kds-segment {
+    border-color: ButtonText;
+  }
+
+  .kds-segment__thumb {
+    border: 2px solid Highlight;
+    background-color: transparent;
+  }
+
+  .kds-segment:not(.kds-segment--sliding) .kds-segment__btn--active {
+    border: 2px solid Highlight;
+  }
+
+  .kds-segment__btn--active {
+    color: Highlight;
   }
 }

@@ -6,6 +6,21 @@ const FOCUSABLE_SELECTOR =
 let scrollLockCount = 0;
 let savedBodyOverflow = '';
 let savedBodyPaddingRight = '';
+let savedHtmlOverflow = '';
+let savedBodyPosition = '';
+let savedBodyTop = '';
+let savedBodyLeft = '';
+let savedBodyRight = '';
+let lockedCoarseTouch = false;
+let savedScrollY = 0;
+
+function isCoarseTouchDevice() {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches
+  );
+}
 
 function acquireBodyScrollLock() {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -20,6 +35,22 @@ function acquireBodyScrollLock() {
         Number.parseFloat(window.getComputedStyle(document.body).paddingRight) || 0;
       document.body.style.paddingRight = `${computedPad + scrollbarWidth}px`;
     }
+
+    lockedCoarseTouch = isCoarseTouchDevice();
+    if (lockedCoarseTouch) {
+      savedScrollY = window.scrollY || window.pageYOffset || 0;
+      savedHtmlOverflow = document.documentElement.style.overflow;
+      savedBodyPosition = document.body.style.position;
+      savedBodyTop = document.body.style.top;
+      savedBodyLeft = document.body.style.left;
+      savedBodyRight = document.body.style.right;
+
+      document.documentElement.style.overflow = 'hidden';
+      document.body.style.position = 'fixed';
+      document.body.style.top = `-${savedScrollY}px`;
+      document.body.style.left = '0';
+      document.body.style.right = '0';
+    }
   }
   scrollLockCount += 1;
 }
@@ -30,6 +61,20 @@ function releaseBodyScrollLock() {
   if (scrollLockCount === 0) {
     document.body.style.overflow = savedBodyOverflow;
     document.body.style.paddingRight = savedBodyPaddingRight;
+
+    if (lockedCoarseTouch) {
+      document.documentElement.style.overflow = savedHtmlOverflow;
+      document.body.style.position = savedBodyPosition;
+      document.body.style.top = savedBodyTop;
+      document.body.style.left = savedBodyLeft;
+      document.body.style.right = savedBodyRight;
+      const restoreY = savedScrollY;
+      lockedCoarseTouch = false;
+      savedScrollY = 0;
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        window.scrollTo(0, restoreY);
+      }
+    }
   }
 }
 

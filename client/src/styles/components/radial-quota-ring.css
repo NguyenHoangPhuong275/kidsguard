@@ -73,3 +73,18 @@
 .kds-ring--muted .kds-ring__value {
   color: var(--kds-ink-3);
 }
+
+@media (forced-colors: active) {
+  .kds-ring__track {
+    stroke: GrayText;
+  }
+
+  .kds-ring__arc {
+    stroke: Highlight;
+  }
+
+  .kds-ring--danger .kds-ring__arc,
+  .kds-ring--warn .kds-ring__arc {
+    stroke: CanvasText;
+  }
+}

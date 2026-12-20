@@ -90,3 +90,15 @@
     padding: var(--kds-space-4);
   }
 }
+
+@media (max-width: 480px) {
+  .kds-card__header {
+    flex-wrap: wrap;
+  }
+}
+
+@media (forced-colors: active) {
+  .kds-card {
+    border: 1px solid CanvasText;
+  }
+}

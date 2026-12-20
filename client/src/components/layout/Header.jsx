@@ -184,7 +184,7 @@ export function Header({
 
           <div className="kds-header__context">
             {isChildDetail ? (
-              <div className="kds-header__crumb">
+              <nav className="kds-header__crumb" aria-label="Đường dẫn">
                 <Link
                   to="/children"
                   className="kds-header__crumb-link"
@@ -194,10 +194,10 @@ export function Header({
                   Hồ sơ trẻ
                 </Link>
                 <Icon name="chevron-right" size={14} className="kds-header__crumb-sep" />
-                <span className="kds-header__crumb-current">
+                <span className="kds-header__crumb-current" aria-current="page">
                   {activeChild?.display_name || 'Chi tiết hồ sơ'}
                 </span>
-              </div>
+              </nav>
             ) : (
               <div className="kds-header__route">
                 <span className="kds-header__route-badge" aria-hidden="true">

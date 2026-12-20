@@ -153,3 +153,33 @@
   --kds-dur-base: 200ms;
   --kds-dur-smooth: 260ms;
 }
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --kds-glass-bg: #ffffff;
+    --kds-glass-popover: #ffffff;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --kds-glass-bg: #ffffff;
+    --kds-glass-popover: #ffffff;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --kds-glass-bg: #ffffff;
+    --kds-glass-popover: #ffffff;
+    --kds-border: rgba(15, 23, 42, 0.24);
+    --kds-border-subtle: rgba(15, 23, 42, 0.16);
+    --kds-border-strong: rgba(15, 23, 42, 0.42);
+    --kds-control-border: rgba(15, 23, 42, 0.42);
+    --kds-control-border-hover: #0f172a;
+    --kds-ink-2: #1e293b;
+    --kds-ink-3: #334155;
+    --kds-ink-muted: #475569;
+    --kds-focus-ring: #1d4ed8;
+  }
+}

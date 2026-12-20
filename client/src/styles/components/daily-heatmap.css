@@ -53,6 +53,25 @@
 .kds-heatmap__frame {
   width: 100%;
   min-width: 0;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--kds-border-strong) transparent;
+}
+
+@supports not (scrollbar-width: thin) {
+  .kds-heatmap__frame::-webkit-scrollbar {
+    height: 6px;
+  }
+
+  .kds-heatmap__frame::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .kds-heatmap__frame::-webkit-scrollbar-thumb {
+    background-color: var(--kds-border-strong);
+    border-radius: var(--kds-radius-pill);
+  }
 }
 
 .kds-heatmap__svg {
@@ -78,10 +97,6 @@
   transition: transform var(--kds-dur-fast) var(--kds-ease-out);
 }
 
-.kds-heatmap__cell-group:hover {
-  transform: scale(1.015);
-}
-
 .kds-heatmap__cell-group:focus,
 .kds-heatmap__cell-group:focus-visible {
   outline: none;
@@ -93,11 +108,6 @@
   transition:
     stroke var(--kds-dur-fast) var(--kds-ease-out),
     stroke-width var(--kds-dur-fast) var(--kds-ease-out);
-}
-
-.kds-heatmap__cell-group:hover .kds-heatmap__cell:not(.kds-heatmap__cell--selected) {
-  stroke: var(--kds-accent-border);
-  stroke-width: 1.5;
 }
 
 .kds-heatmap__cell--t0 { fill: var(--kds-heat-0); }
@@ -251,6 +261,17 @@
   color: var(--kds-ink-3);
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .kds-heatmap__cell-group:hover {
+    transform: scale(1.015);
+  }
+
+  .kds-heatmap__cell-group:hover .kds-heatmap__cell:not(.kds-heatmap__cell--selected) {
+    stroke: var(--kds-accent-border);
+    stroke-width: 1.5;
+  }
+}
+
 @media (max-width: 480px) {
   .kds-heatmap__summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -271,5 +292,59 @@
 
   .kds-heatmap__stat:last-child .kds-heatmap__stat-label {
     width: 100%;
+  }
+}
+
+@media (forced-colors: active) {
+  .kds-heatmap__cell {
+    stroke: CanvasText;
+    fill: Canvas;
+  }
+
+  .kds-heatmap__cell--t1,
+  .kds-heatmap__cell--t2 {
+    stroke-width: 1.5;
+  }
+
+  .kds-heatmap__cell--t3,
+  .kds-heatmap__cell--t4 {
+    fill: Highlight;
+  }
+
+  .kds-heatmap__cell--selected {
+    stroke: Highlight;
+    stroke-width: 2.5;
+  }
+
+  .kds-heatmap__day,
+  .kds-heatmap__dur {
+    fill: CanvasText;
+  }
+
+  .kds-heatmap__cell--t3 ~ .kds-heatmap__day,
+  .kds-heatmap__cell--t4 ~ .kds-heatmap__day,
+  .kds-heatmap__cell--t3 ~ .kds-heatmap__dur,
+  .kds-heatmap__cell--t4 ~ .kds-heatmap__dur {
+    fill: HighlightText;
+  }
+
+  .kds-heatmap__over-dot {
+    fill: CanvasText;
+    stroke: Canvas;
+  }
+
+  .kds-heatmap__swatch {
+    border-color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .kds-heatmap__swatch--t3,
+  .kds-heatmap__swatch--t4 {
+    background-color: Highlight;
+  }
+
+  .kds-heatmap__legend-dot {
+    background-color: Highlight;
+    forced-color-adjust: none;
   }
 }

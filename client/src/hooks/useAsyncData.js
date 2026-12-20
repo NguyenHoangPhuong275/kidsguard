@@ -17,11 +17,13 @@ export function useAsyncData(
   const fallbackRef = useRef(fallbackError);
   const enabledRef = useRef(enabled);
   const hasLoadedRef = useRef(false);
+  const errorRef = useRef(error);
 
   useLayoutEffect(() => {
     fetcherRef.current = fetcher;
     fallbackRef.current = fallbackError;
     enabledRef.current = enabled;
+    errorRef.current = error;
   });
 
   const setData = useCallback((next) => {
@@ -90,6 +92,17 @@ export function useAsyncData(
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, reload, ...deps]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleOnline = () => {
+      if (enabledRef.current && errorRef.current) {
+        reload({ silent: false });
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [reload]);
 
   return {
     data,

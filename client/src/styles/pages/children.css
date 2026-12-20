@@ -41,10 +41,6 @@
   border-right: 0;
 }
 
-.kds-children__kpi:hover {
-  background-color: var(--kds-row-hover);
-}
-
 .kds-children__kpi-head {
   display: flex;
   align-items: center;
@@ -200,10 +196,6 @@
   border-radius: 0 0 var(--kds-radius-lg) var(--kds-radius-lg);
 }
 
-.kds-children__row:hover {
-  background-color: var(--kds-row-hover);
-}
-
 .kds-children__col-id {
   display: flex;
   align-items: center;
@@ -220,6 +212,7 @@
 }
 
 .kds-children__name-link {
+  position: relative;
   min-height: 24px;
   padding: 0;
   font-size: 15px;
@@ -311,6 +304,21 @@
   color: var(--kds-ink);
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .kds-children__kpi:hover,
+  .kds-children__row:hover {
+    background-color: var(--kds-row-hover);
+  }
+}
+
+/* Guarantee >= 44px touch target without breaking ellipsis truncation or row vertical rhythm */
+@media (pointer: coarse), (max-width: 1120px) {
+  .kds-children__name-link {
+    min-height: var(--kds-control-height);
+    margin: -10px 0;
+  }
+}
+
 /* Tablet & Laptop <= 1120px: Elevated Bento Profile Cards (Zero clipping at 960/1024/1100px!) */
 @media (max-width: 1120px) {
   .kds-children__strip {
@@ -370,12 +378,6 @@
   .kds-children__row:last-child {
     border-bottom: 1px solid var(--kds-border);
     border-radius: var(--kds-radius-lg);
-  }
-
-  .kds-children__row:hover {
-    background-color: var(--kds-surface);
-    border-color: var(--kds-border-strong);
-    box-shadow: var(--kds-shadow-card-hover);
   }
 
   .kds-children__col-id {
@@ -462,13 +464,19 @@
   }
 }
 
-@media (max-width: 760px) {
-  .kds-children__list {
-    grid-template-columns: minmax(0, 1fr);
+@media (hover: hover) and (pointer: fine) and (max-width: 1120px) {
+  .kds-children__row:hover {
+    background-color: var(--kds-surface);
+    border-color: var(--kds-border-strong);
+    box-shadow: var(--kds-shadow-card-hover);
   }
 }
 
 @media (max-width: 640px) {
+  .kds-children__list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .kds-children__kpi {
     padding: 13px 14px;
   }

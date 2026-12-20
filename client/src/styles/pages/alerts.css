@@ -123,3 +123,9 @@
     padding: 0;
   }
 }
+
+@media (forced-colors: active) {
+  .kds-alerts__ledger {
+    border: 1px solid CanvasText;
+  }
+}

@@ -82,8 +82,8 @@
     border-color var(--kds-dur-fast) var(--kds-ease-out);
 }
 
-.kds-app-ranking__row:hover {
-  background-color: var(--kds-chart-col-hover);
+.kds-app-ranking__row:active {
+  background-color: var(--kds-chart-col-selected);
 }
 
 .kds-app-ranking__row--active {
@@ -199,6 +199,34 @@
   background: linear-gradient(90deg, #fb7185 0%, var(--kds-chart-excess) 100%);
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .kds-app-ranking__row:hover {
+    background-color: var(--kds-chart-col-hover);
+  }
+}
+
+@media (max-width: 640px) {
+  .kds-app-ranking__tooltip {
+    height: auto;
+    min-height: 36px;
+    padding: 8px 12px;
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .kds-app-ranking__tip-pkg {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .kds-app-ranking__tip-muted {
+    white-space: normal;
+    overflow: visible;
+  }
+}
+
 @media (max-width: 480px) {
   .kds-app-ranking__row {
     gap: 10px;
@@ -212,5 +240,27 @@
   .kds-app-ranking__val {
     min-width: 46px;
     font-size: 12px;
+  }
+}
+
+@media (forced-colors: active) {
+  .kds-app-ranking__track {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    forced-color-adjust: none;
+  }
+
+  .kds-app-ranking__bar {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+
+  .kds-app-ranking__bar--limit,
+  .kds-app-ranking__bar--excess {
+    background: CanvasText;
+  }
+
+  .kds-app-ranking__row--active {
+    border-color: Highlight;
   }
 }

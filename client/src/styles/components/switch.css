@@ -44,10 +44,6 @@
     border-color var(--kds-dur-base) var(--kds-ease-out);
 }
 
-.kds-switch:hover:not(:disabled) .kds-switch__track {
-  border-color: var(--kds-control-border-hover);
-}
-
 .kds-switch__thumb {
   position: relative;
   width: 18px;
@@ -59,18 +55,21 @@
   transition: transform var(--kds-dur-base) var(--kds-ease-out);
 }
 
+.kds-switch:active:not(:disabled) .kds-switch__thumb {
+  transform: scale(0.94);
+}
+
 .kds-switch--on .kds-switch__track {
   background: var(--kds-accent-grad);
   border-color: transparent;
 }
 
-.kds-switch--on:hover:not(:disabled) .kds-switch__track {
-  background: linear-gradient(135deg, #1d4ed8 0%, #4338ca 100%);
-  border-color: transparent;
-}
-
 .kds-switch--on .kds-switch__thumb {
   transform: translateX(20px);
+}
+
+.kds-switch--on:active:not(:disabled) .kds-switch__thumb {
+  transform: translateX(20px) scale(0.94);
 }
 
 .kds-switch__label {
@@ -85,4 +84,44 @@
 
 .kds-switch--on .kds-switch__label {
   color: var(--kds-ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .kds-switch:hover:not(:disabled) .kds-switch__track {
+    border-color: var(--kds-control-border-hover);
+  }
+
+  .kds-switch--on:hover:not(:disabled) .kds-switch__track {
+    background: linear-gradient(135deg, #1d4ed8 0%, #4338ca 100%);
+    border-color: transparent;
+  }
+}
+
+@media (forced-colors: active) {
+  .kds-switch__track {
+    border: 2px solid ButtonText;
+    background: Canvas;
+    forced-color-adjust: none;
+  }
+
+  .kds-switch__thumb {
+    border: 2px solid ButtonText;
+    background-color: ButtonText;
+    forced-color-adjust: none;
+  }
+
+  .kds-switch--on .kds-switch__track {
+    background: Highlight;
+    border-color: Highlight;
+  }
+
+  .kds-switch--on .kds-switch__thumb {
+    border-color: HighlightText;
+    background-color: HighlightText;
+  }
+
+  .kds-switch:focus-visible .kds-switch__track {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }

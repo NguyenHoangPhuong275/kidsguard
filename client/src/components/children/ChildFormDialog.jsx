@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api, formatApiError } from '../../api/client.js';
 import { CHILD_STATUS_LABELS } from '../../utils/format.js';
 import { Button } from '../ui/Button.jsx';
@@ -48,52 +48,94 @@ function toInitialForm(editingChild) {
   };
 }
 
+function validateChildForm(form) {
+  const trimmedName = form.display_name.trim();
+  if (!trimmedName) {
+    return { error: 'Tên hiển thị không được để trống.', field: 'display_name' };
+  }
+
+  const trimmedEmail = form.google_email.trim();
+  if (trimmedEmail && !EMAIL_RE.test(trimmedEmail)) {
+    return { error: 'Email Google nhận diện không đúng định dạng.', field: 'google_email' };
+  }
+
+  const trimmedBirthYear = String(form.birth_year ?? '').trim();
+  let birthYear = null;
+  if (trimmedBirthYear) {
+    const maxYear = new Date().getFullYear();
+    if (!/^\d{4}$/.test(trimmedBirthYear)) {
+      return { error: 'Năm sinh phải là số nguyên gồm 4 chữ số.', field: 'birth_year' };
+    }
+    birthYear = Number.parseInt(trimmedBirthYear, 10);
+    if (birthYear < 1990 || birthYear > maxYear) {
+      return { error: `Năm sinh phải từ 1990 đến ${maxYear}.`, field: 'birth_year' };
+    }
+  }
+
+  return { trimmedName, trimmedEmail, birthYear };
+}
+
 export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
   const formKey = open ? `open:${editingChild?.id ?? 'new'}` : 'closed';
   const [prevKey, setPrevKey] = useState(formKey);
   const [form, setForm] = useState(() => toInitialForm(editingChild));
   const [formError, setFormError] = useState('');
+  const [fieldError, setFieldError] = useState(null);
   const [saving, setSaving] = useState(false);
+
+  const nameRef = useRef(null);
+  const emailRef = useRef(null);
+  const birthRef = useRef(null);
+  const errorBannerRef = useRef(null);
 
   if (formKey !== prevKey) {
     setPrevKey(formKey);
     if (open) {
       setForm(toInitialForm(editingChild));
       setFormError('');
+      setFieldError(null);
+    }
+  }
+
+  function clearFieldError(field) {
+    if (formError) setFormError('');
+    if (fieldError && (!field || fieldError.field === field)) {
+      setFieldError(null);
+    }
+  }
+
+  function focusInvalidField(field) {
+    const refMap = {
+      display_name: nameRef,
+      google_email: emailRef,
+      birth_year: birthRef,
+    };
+    const el = field ? refMap[field]?.current : null;
+    if (el) {
+      el.focus?.();
+      el.scrollIntoView?.({ block: 'nearest' });
+    } else {
+      errorBannerRef.current?.scrollIntoView?.({ block: 'nearest' });
     }
   }
 
   async function handleSubmit(e) {
     e.preventDefault();
-    const trimmedName = form.display_name.trim();
-    if (!trimmedName) {
-      setFormError('Tên hiển thị không được để trống.');
+    const validated = validateChildForm(form);
+    if (validated.error) {
+      setFormError(validated.error);
+      setFieldError(
+        validated.field ? { field: validated.field, message: validated.error } : null
+      );
+      focusInvalidField(validated.field);
       return;
     }
 
-    const trimmedEmail = form.google_email.trim();
-    if (trimmedEmail && !EMAIL_RE.test(trimmedEmail)) {
-      setFormError('Email Google nhận diện không đúng định dạng.');
-      return;
-    }
-
-    const trimmedBirthYear = String(form.birth_year ?? '').trim();
-    let birthYear = null;
-    if (trimmedBirthYear) {
-      const maxYear = new Date().getFullYear();
-      if (!/^\d{4}$/.test(trimmedBirthYear)) {
-        setFormError('Năm sinh phải là số nguyên gồm 4 chữ số.');
-        return;
-      }
-      birthYear = Number.parseInt(trimmedBirthYear, 10);
-      if (birthYear < 1990 || birthYear > maxYear) {
-        setFormError(`Năm sinh phải từ 1990 đến ${maxYear}.`);
-        return;
-      }
-    }
+    const { trimmedName, trimmedEmail, birthYear } = validated;
 
     setSaving(true);
     setFormError('');
+    setFieldError(null);
     try {
       const payload = {
         display_name: trimmedName,
@@ -117,7 +159,18 @@ export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
       await onSaved?.({ isEdit: Boolean(editingChild), name: trimmedName });
       onClose();
     } catch (err) {
-      setFormError(formatApiError(err, 'Lưu hồ sơ trẻ thất bại.'));
+      const msg = formatApiError(err, 'Lưu hồ sơ trẻ thất bại.');
+      const apiField = err?.details?.[0]?.field || null;
+      setFormError(msg);
+      if (apiField && ['display_name', 'google_email', 'birth_year'].includes(apiField)) {
+        setFieldError({ field: apiField, message: err.details[0].message || msg });
+        focusInvalidField(apiField);
+      } else {
+        setFieldError(null);
+        requestAnimationFrame(() => {
+          errorBannerRef.current?.scrollIntoView?.({ block: 'nearest' });
+        });
+      }
     } finally {
       setSaving(false);
     }
@@ -142,7 +195,11 @@ export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
     >
       <form id="kds-child-form" className="kds-form-grid" onSubmit={handleSubmit} noValidate>
         {formError && (
-          <div className="kds-banner kds-banner--error kds-form-grid__full" role="alert">
+          <div
+            ref={errorBannerRef}
+            className="kds-banner kds-banner--error kds-form-grid__full"
+            role="alert"
+          >
             {formError}
           </div>
         )}
@@ -152,17 +209,30 @@ export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
             Tên hiển thị *
           </label>
           <input
+            ref={nameRef}
             id="kds-child-name"
             className="kds-input"
             required
             maxLength={80}
+            autoComplete="off"
+            autoCapitalize="words"
+            enterKeyHint="next"
+            aria-invalid={fieldError?.field === 'display_name' ? 'true' : undefined}
+            aria-describedby={
+              fieldError?.field === 'display_name' ? 'kds-child-name-error' : undefined
+            }
             value={form.display_name}
             onChange={(e) => {
               setForm((prev) => ({ ...prev, display_name: e.target.value }));
-              if (formError) setFormError('');
+              clearFieldError('display_name');
             }}
             placeholder="Ví dụ: Bảo An"
           />
+          {fieldError?.field === 'display_name' && (
+            <span id="kds-child-name-error" className="kds-field-error">
+              {fieldError.message}
+            </span>
+          )}
         </div>
 
         <div className="kds-field">
@@ -170,17 +240,37 @@ export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
             Email Google nhận diện
           </label>
           <input
+            ref={emailRef}
             id="kds-child-email"
             type="email"
+            inputMode="email"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="next"
             className="kds-input kds-mono"
+            aria-invalid={fieldError?.field === 'google_email' ? 'true' : undefined}
+            aria-describedby={
+              fieldError?.field === 'google_email'
+                ? 'kds-child-email-error kds-child-email-hint'
+                : 'kds-child-email-hint'
+            }
             value={form.google_email}
             onChange={(e) => {
               setForm((prev) => ({ ...prev, google_email: e.target.value }));
-              if (formError) setFormError('');
+              clearFieldError('google_email');
             }}
             placeholder="tre@example.com"
           />
-          <span className="kds-field__hint">Không lưu mật khẩu.</span>
+          {fieldError?.field === 'google_email' && (
+            <span id="kds-child-email-error" className="kds-field-error">
+              {fieldError.message}
+            </span>
+          )}
+          <span id="kds-child-email-hint" className="kds-field__hint">
+            Không lưu mật khẩu.
+          </span>
         </div>
 
         <div className="kds-field">
@@ -188,18 +278,32 @@ export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
             Năm sinh
           </label>
           <input
+            ref={birthRef}
             id="kds-child-birth"
             type="number"
+            inputMode="numeric"
+            step={1}
             min={1990}
             max={new Date().getFullYear()}
+            autoComplete="off"
+            enterKeyHint="done"
             className="kds-input kds-num"
+            aria-invalid={fieldError?.field === 'birth_year' ? 'true' : undefined}
+            aria-describedby={
+              fieldError?.field === 'birth_year' ? 'kds-child-birth-error' : undefined
+            }
             value={form.birth_year}
             onChange={(e) => {
               setForm((prev) => ({ ...prev, birth_year: e.target.value }));
-              if (formError) setFormError('');
+              clearFieldError('birth_year');
             }}
             placeholder="2015"
           />
+          {fieldError?.field === 'birth_year' && (
+            <span id="kds-child-birth-error" className="kds-field-error">
+              {fieldError.message}
+            </span>
+          )}
         </div>
 
         <div className="kds-field">

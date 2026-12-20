@@ -46,12 +46,21 @@ export function AppRanking({ apps = [], totalSeconds = null }) {
         : 0;
       const excessPct = splitAtLimit ? Math.max(1, barPct - limitPct) : 0;
 
+      const ariaParts = [
+        `${label}: ${durationLabel}`,
+        `${sharePct}%`,
+        `${app.launch_count} lượt mở`,
+      ];
+      if (tag?.label) {
+        ariaParts.push(tag.label);
+      }
+
       return {
         app,
         pkg: app.package_name,
         label,
         durationLabel,
-        ariaLabel: `${label}: ${durationLabel}, ${app.launch_count} lượt mở`,
+        ariaLabel: ariaParts.join(', '),
         tag,
         sharePct,
         barPct,

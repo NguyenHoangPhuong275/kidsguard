@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../client/src/api/client.js';
+import { ChildFormDialog } from '../../client/src/components/children/ChildFormDialog.jsx';
+import { RuleFormDialog } from '../../client/src/components/rules/RuleFormDialog.jsx';
 import { Dialog } from '../../client/src/components/ui/Dialog.jsx';
 import { ToastProvider } from '../../client/src/components/ui/Toast.jsx';
 import { Alerts } from '../../client/src/pages/Alerts.jsx';
@@ -863,8 +865,9 @@ describe('Dashboard pages (Overview, Children, Rules, Alerts, Settings, Login)',
 
     rejectA(new Error('Lỗi đánh dấu A'));
     await waitFor(() => {
-      expect(screen.getByText('Lỗi đánh dấu A')).toBeInTheDocument();
+      expect(screen.getAllByText('Lỗi đánh dấu A').length).toBeGreaterThan(0);
     });
+    expect(document.querySelector('.kds-toast--danger')).toHaveTextContent('Lỗi đánh dấu A');
     // Must stay on page 2 (NOT wrongly clamped to page 1!) and restore item A
     expect(screen.getByText('Trang 2 / 2')).toBeInTheDocument();
     expect(screen.getByText('Cảnh báo trang 2 A')).toBeInTheDocument();
@@ -911,6 +914,366 @@ describe('Dashboard pages (Overview, Children, Rules, Alerts, Settings, Login)',
       .slice(callsBeforeStaleResolve)
       .filter((args) => args[0]?.limit !== 1);
     expect(listReloadsAfterStale).toHaveLength(0);
+  });
+
+  it('ChildFormDialog and RuleFormDialog apply mobile virtual-keyboard attrs, validation auto-focus + aria-invalid, and edit lock hint', () => {
+    const { rerender } = render(
+      <ChildFormDialog open editingChild={null} onClose={vi.fn()} onSaved={vi.fn()} />
+    );
+
+    const nameInput = screen.getByLabelText(/Tên hiển thị/i);
+    const emailInput = screen.getByLabelText(/Email Google nhận diện/i);
+    const birthInput = screen.getByLabelText(/Năm sinh/i);
+
+    expect(nameInput).toHaveAttribute('autocomplete', 'off');
+    expect(nameInput).toHaveAttribute('autocapitalize', 'words');
+    expect(nameInput).toHaveAttribute('enterkeyhint', 'next');
+
+    expect(emailInput).toHaveAttribute('inputmode', 'email');
+    expect(emailInput).toHaveAttribute('autocomplete', 'off');
+    expect(emailInput).toHaveAttribute('autocapitalize', 'none');
+    expect(emailInput).toHaveAttribute('autocorrect', 'off');
+    expect(emailInput).toHaveAttribute('spellcheck', 'false');
+    expect(emailInput).toHaveAttribute('enterkeyhint', 'next');
+
+    expect(birthInput).toHaveAttribute('inputmode', 'numeric');
+    expect(birthInput).toHaveAttribute('step', '1');
+    expect(birthInput).toHaveAttribute('autocomplete', 'off');
+    expect(birthInput).toHaveAttribute('enterkeyhint', 'done');
+
+    // Empty name submit -> auto-focuses #kds-child-name with aria-invalid + aria-describedby
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu hồ sơ' }));
+    expect(document.activeElement).toBe(nameInput);
+    expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+    expect(nameInput).toHaveAttribute('aria-describedby', 'kds-child-name-error');
+    expect(document.querySelector('#kds-child-name-error.kds-field-error')).toBeInTheDocument();
+
+    // Invalid email submit -> auto-focuses #kds-child-email with aria-invalid
+    fireEvent.change(nameInput, { target: { value: 'Bảo An' } });
+    fireEvent.change(emailInput, { target: { value: 'not-an-email' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu hồ sơ' }));
+    expect(document.activeElement).toBe(emailInput);
+    expect(emailInput).toHaveAttribute('aria-invalid', 'true');
+    expect(emailInput.getAttribute('aria-describedby')).toContain('kds-child-email-error');
+
+    // Invalid birth year -> auto-focuses #kds-child-birth with aria-invalid
+    fireEvent.change(emailInput, { target: { value: 'baoan@example.com' } });
+    fireEvent.change(birthInput, { target: { value: '99' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu hồ sơ' }));
+    expect(document.activeElement).toBe(birthInput);
+    expect(birthInput).toHaveAttribute('aria-invalid', 'true');
+
+    // RuleFormDialog: virtual-keyboard attrs + auto-focus on invalid package/minutes + edit lock hint
+    const children = [{ id: '10', display_name: 'Bảo An', is_demo: false }];
+    rerender(
+      <RuleFormDialog
+        open
+        editingRule={null}
+        defaultChildId="10"
+        childrenList={children}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    );
+
+    // Switch type to app_limit so both #kds-rule-pkg and #kds-rule-mins are mounted
+    fireEvent.click(screen.getByLabelText(/Loại quy tắc/i));
+    fireEvent.click(screen.getByRole('option', { name: 'Giới hạn ứng dụng' }));
+
+    const pkgInput = screen.getByLabelText(/Mã gói ứng dụng Android/i);
+    const minsInput = screen.getByLabelText(/Ngưỡng thời gian/i);
+
+    expect(pkgInput).toHaveAttribute('autocapitalize', 'none');
+    expect(pkgInput).toHaveAttribute('autocorrect', 'off');
+    expect(pkgInput).toHaveAttribute('spellcheck', 'false');
+    expect(pkgInput).toHaveAttribute('autocomplete', 'off');
+    expect(pkgInput).toHaveAttribute('inputmode', 'url');
+    expect(pkgInput).toHaveAttribute('enterkeyhint', 'done');
+
+    expect(minsInput).toHaveAttribute('inputmode', 'numeric');
+    expect(minsInput).toHaveAttribute('step', '1');
+    expect(minsInput).toHaveAttribute('autocomplete', 'off');
+    expect(minsInput).toHaveAttribute('enterkeyhint', 'done');
+
+    // Empty package -> auto-focuses #kds-rule-pkg with aria-invalid + aria-describedby
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu quy tắc' }));
+    expect(document.activeElement).toBe(pkgInput);
+    expect(pkgInput).toHaveAttribute('aria-invalid', 'true');
+    expect(pkgInput.getAttribute('aria-describedby')).toContain('kds-rule-pkg-error');
+
+    // Edit mode renders .kds-field-lock-hint under #kds-rule-child / #kds-rule-type
+    rerender(
+      <RuleFormDialog
+        open
+        editingRule={{
+          id: 'r1',
+          child_id: '10',
+          type: 'daily_limit',
+          config: { minutes: 90, days: [1, 2, 3, 4, 5] },
+          enabled: true,
+        }}
+        defaultChildId="10"
+        childrenList={children}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    );
+    expect(document.querySelector('.kds-field-lock-hint')).toHaveTextContent(
+      /Không đổi khi chỉnh sửa/i
+    );
+  });
+
+  it('Settings enforces empty-name focus, delete-email mismatch hint, form Enter submit, and error/success toasts without inline status banner', async () => {
+    const parent = {
+      id: '1',
+      email: 'parent@example.com',
+      name: 'Phụ huynh',
+      timezone: 'Asia/Ho_Chi_Minh',
+    };
+    const onAccountDeleted = vi.fn();
+    vi.spyOn(api, 'updateMe').mockRejectedValueOnce(new Error('Không lưu được hồ sơ'));
+    const deleteAccountSpy = vi.spyOn(api, 'deleteAccount').mockResolvedValue(null);
+
+    const { container } = render(
+      <ToastProvider>
+        <MemoryRouter>
+          <Settings
+            parent={parent}
+            childrenList={[]}
+            onAccountDeleted={onAccountDeleted}
+          />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    const nameInput = screen.getByLabelText(/Tên hiển thị/i);
+    expect(nameInput).toHaveAttribute('autocomplete', 'name');
+    expect(nameInput).toHaveAttribute('autocapitalize', 'words');
+    expect(nameInput).toHaveAttribute('enterkeyhint', 'done');
+
+    // Empty name submit -> auto-focuses #kds-set-name with aria-invalid
+    fireEvent.change(nameInput, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: /Lưu thay đổi/i }));
+    expect(document.activeElement).toBe(nameInput);
+    expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+    expect(container.querySelector('#kds-set-name-error.kds-field-error')).toBeInTheDocument();
+
+    // Failed save fires danger toast
+    fireEvent.change(nameInput, { target: { value: 'Phụ huynh mới' } });
+    fireEvent.click(screen.getByRole('button', { name: /Lưu thay đổi/i }));
+    await waitFor(() => {
+      expect(document.querySelector('.kds-toast--danger')).toHaveTextContent('Không lưu được hồ sơ');
+    });
+
+    // Delete account modal: form wrapper + email attrs + case mismatch inline error + Enter submit
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa tài khoản' }));
+    const confirmInput = screen.getByLabelText(/Nhập chính xác email/i);
+    expect(confirmInput.closest('form')).not.toBeNull();
+    expect(confirmInput).toHaveAttribute('type', 'email');
+    expect(confirmInput).toHaveAttribute('inputmode', 'email');
+    expect(confirmInput).toHaveAttribute('autocapitalize', 'none');
+    expect(confirmInput).toHaveAttribute('autocorrect', 'off');
+    expect(confirmInput).toHaveAttribute('spellcheck', 'false');
+    expect(confirmInput).toHaveAttribute('autocomplete', 'off');
+    expect(confirmInput).toHaveAttribute('enterkeyhint', 'done');
+
+    fireEvent.change(confirmInput, { target: { value: 'Parent@example.com' } });
+    expect(confirmInput).toHaveAttribute('aria-invalid', 'true');
+    expect(document.querySelector('#kds-confirm-delete-email-error.kds-field-error')).toHaveTextContent(
+      /chữ hoa\/chữ thường/i
+    );
+
+    fireEvent.change(confirmInput, { target: { value: 'parent@example.com' } });
+    expect(confirmInput).not.toHaveAttribute('aria-invalid');
+    fireEvent.submit(confirmInput.closest('form'));
+
+    await waitFor(() => {
+      expect(deleteAccountSpy).toHaveBeenCalledTimes(1);
+      expect(onAccountDeleted).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('.kds-toast--success')).toHaveTextContent('Đã xóa tài khoản.');
+    });
+    expect(container.querySelector('.kds-banner--ok')).toBeNull();
+  });
+
+  it('Rules & Alerts fire danger error toasts on failed mutations, Rules uses aria-describedby when 0 children, and Alerts scrolls top on pagination', async () => {
+    const scrollSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+
+    // 1. Rules: 0 children disables create button with aria-describedby (no touch-invisible title)
+    const getRulesSpy = vi.spyOn(api, 'getRules').mockResolvedValueOnce({ data: [] });
+    const emptyRules = render(
+      <ToastProvider>
+        <MemoryRouter>
+          <Rules childrenList={[]} />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+    const createBtn = screen.getByRole('button', { name: /Tạo quy tắc/i });
+    expect(createBtn).toBeDisabled();
+    expect(createBtn).not.toHaveAttribute('title');
+    expect(createBtn.closest('.kds-rules__create-wrap')).not.toHaveAttribute('title');
+    expect(createBtn).toHaveAttribute('aria-describedby', 'kds-rules-no-children-hint');
+    expect(document.getElementById('kds-rules-no-children-hint')).toHaveTextContent(
+      /Thêm ít nhất 1 hồ sơ trẻ/i
+    );
+    await waitFor(() => {
+      expect(screen.getByText('Chưa có quy tắc nào')).toBeInTheDocument();
+    });
+    emptyRules.unmount();
+
+    // 2. Rules: failed toggle & failed delete both fire danger toasts
+    getRulesSpy.mockResolvedValue({
+      data: [
+        {
+          id: 'r99',
+          child_id: '10',
+          child_name: 'Bé A',
+          child_is_demo: false,
+          type: 'daily_limit',
+          config: { minutes: 60, days: [1, 2, 3, 4, 5] },
+          enabled: true,
+        },
+      ],
+    });
+    vi.spyOn(api, 'updateRule').mockRejectedValueOnce(new Error('Lỗi bật tắt quy tắc'));
+    vi.spyOn(api, 'deleteRule').mockRejectedValueOnce(new Error('Lỗi xóa quy tắc'));
+
+    const rulesView = render(
+      <ToastProvider>
+        <MemoryRouter>
+          <Rules childrenList={[{ id: '10', display_name: 'Bé A', is_demo: false }]} />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    const ruleSwitch = await screen.findByRole('switch', {
+      name: /Tắt quy tắc Giới hạn ngày của Bé A/i,
+    });
+    fireEvent.click(ruleSwitch);
+    await waitFor(() => {
+      expect(document.querySelector('.kds-toast--danger')).toHaveTextContent('Lỗi bật tắt quy tắc');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa quy tắc' }));
+    await waitFor(() => {
+      const dangerToasts = Array.from(document.querySelectorAll('.kds-toast--danger')).map(
+        (n) => n.textContent
+      );
+      expect(dangerToasts.some((t) => t.includes('Lỗi xóa quy tắc'))).toBe(true);
+    });
+    rulesView.unmount();
+
+    // 3. Alerts: failed mark-all fires danger toast & pagination buttons scroll to top
+    vi.spyOn(api, 'getAlerts').mockImplementation(async (params) => ({
+      data: [
+        {
+          id: `a-${params?.page || 1}`,
+          child_id: '10',
+          child_name: 'Bé A',
+          child_is_demo: false,
+          type: 'daily_limit_exceeded',
+          severity: 'warning',
+          message: `Cảnh báo trang ${params?.page || 1}`,
+          is_read: false,
+          created_at: '2026-12-20T10:00:00.000Z',
+        },
+      ],
+      pagination: { page: params?.page || 1, limit: params?.limit || 20, total: 2, pages: 2 },
+    }));
+    vi.spyOn(api, 'markAllAlertsRead').mockRejectedValueOnce(new Error('Lỗi đánh dấu tất cả'));
+
+    render(
+      <ToastProvider>
+        <MemoryRouter>
+          <Alerts
+            parent={{ timezone: 'Asia/Ho_Chi_Minh' }}
+            childrenList={[{ id: '10', display_name: 'Bé A', is_demo: false }]}
+          />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    await screen.findByText('Cảnh báo trang 1');
+
+    fireEvent.click(screen.getByRole('button', { name: /Đánh dấu tất cả đã đọc/i }));
+    await waitFor(() => {
+      expect(document.querySelector('.kds-toast--danger')).toHaveTextContent('Lỗi đánh dấu tất cả');
+    });
+
+    scrollSpy.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
+    expect(scrollSpy).toHaveBeenCalledWith({ top: 0, behavior: 'auto' });
+    await screen.findByText('Cảnh báo trang 2');
+  });
+
+  it('Login sets document.title, fixes heading hierarchy (h1 first, headline is p), renders offline banner, and Overview ChildMonitorPanel uses h2', async () => {
+    let isOnline = false;
+    vi.spyOn(window.navigator, 'onLine', 'get').mockImplementation(() => isOnline);
+
+    const loginView = render(
+      <MemoryRouter initialEntries={['/login']}>
+        <Login />
+      </MemoryRouter>
+    );
+
+    expect(document.title).toBe('Đăng nhập — KidsGuard');
+    const headline = loginView.container.querySelector('.kds-login__headline');
+    expect(headline.tagName).toBe('P');
+    const headings = loginView.container.querySelectorAll('h1, h2, h3');
+    expect(headings[0].tagName).toBe('H1');
+    expect(loginView.container.querySelector('.kds-offline-banner[role="alert"]')).toBeInTheDocument();
+
+    act(() => {
+      isOnline = true;
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(loginView.container.querySelector('.kds-offline-banner')).toBeNull();
+    loginView.unmount();
+
+    // ChildMonitorPanel section label uses <h2>
+    vi.spyOn(api, 'getOverview').mockResolvedValue({
+      date: '2026-12-20',
+      timezone: 'Asia/Ho_Chi_Minh',
+      real_summary: {
+        children_count: 1,
+        total_foreground_seconds: 1800,
+        total_launches: 2,
+        over_limit_count: 0,
+      },
+      demo_summary: {
+        children_count: 0,
+        total_foreground_seconds: 0,
+        total_launches: 0,
+        over_limit_count: 0,
+      },
+      real_children: [
+        {
+          id: '10',
+          display_name: 'Bé Thật',
+          is_demo: false,
+          primary_source: 'mock',
+          today_foreground_seconds: 1800,
+          today_launches: 2,
+          daily_limit_minutes: 60,
+          top_app: null,
+          unread_alerts_count: 0,
+        },
+      ],
+      demo_children: [],
+      unread_alerts_count: 0,
+      recent_alerts: [],
+    });
+
+    render(
+      <MemoryRouter>
+        <Overview />
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { level: 2, name: 'HỒ SƠ TRẺ THẬT' })
+      ).toBeInTheDocument();
+    });
   });
 });
 

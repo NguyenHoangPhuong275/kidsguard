@@ -15,6 +15,11 @@ function getChildMeta(child) {
   return child?.is_demo ? 'Dữ liệu mẫu' : 'Hồ sơ thật';
 }
 
+function getChildOptionLabel(opt) {
+  if (!opt) return '';
+  return opt.type === 'child' ? opt.child?.display_name || '' : opt.label || '';
+}
+
 export function ChildMenu({
   childrenList = [],
   value = '',
@@ -128,6 +133,7 @@ export function ChildMenu({
     openedViaKeyboardRef,
     consumeTriggerClickViaMouse,
     onSelectValue: onChange,
+    getOptionLabel: getChildOptionLabel,
   });
 
   const activeOptionId =
@@ -200,6 +206,7 @@ export function ChildMenu({
     <div
       ref={panelRef}
       id={open ? listboxId : undefined}
+      data-kds-popover="true"
       role={open ? 'listbox' : undefined}
       aria-label={open && resolvedAriaLabel ? resolvedAriaLabel : undefined}
       aria-hidden={isClosing || undefined}

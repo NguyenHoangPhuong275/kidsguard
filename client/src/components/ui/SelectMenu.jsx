@@ -10,6 +10,10 @@ import { computeFloatingMenuStyle, RouteCloseWatcher } from './floatingMenu.js';
 
 export { computeFloatingMenuStyle };
 
+function getSelectOptionLabel(opt) {
+  return opt?.label || '';
+}
+
 function normalizeOption(opt) {
   if (typeof opt === 'string' || typeof opt === 'number') {
     const str = String(opt);
@@ -100,6 +104,7 @@ export function SelectMenu({
     openedViaKeyboardRef,
     consumeTriggerClickViaMouse,
     onSelectValue: onChange,
+    getOptionLabel: getSelectOptionLabel,
   });
 
   const activeOptionId =
@@ -128,6 +133,7 @@ export function SelectMenu({
     <div
       ref={panelRef}
       id={open ? listboxId : undefined}
+      data-kds-popover="true"
       role={open ? 'listbox' : undefined}
       aria-label={open && ariaLabel ? ariaLabel : undefined}
       aria-hidden={isClosing || undefined}

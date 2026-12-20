@@ -9,6 +9,7 @@ import { Button } from '../components/ui/Button.jsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.jsx';
 import { ErrorBanner } from '../components/ui/ErrorBanner.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
+import { PageSkeleton } from '../components/ui/Skeleton.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import { useAsyncData } from '../hooks/useAsyncData.js';
 import '../styles/pages/children.css';
@@ -148,9 +149,7 @@ export function Children({ onChildrenChanged, onDataMutated }) {
       <ErrorBanner message={error} onRetry={reload} className="kds-children__error" />
 
       {loading ? (
-        <div className="kds-banner" role="status">
-          Đang tải danh sách hồ sơ...
-        </div>
+        <PageSkeleton label="Đang tải danh sách hồ sơ..." variant="list" />
       ) : children.length === 0 ? (
         <div className={`kds-empty ${refreshing ? 'kds-refreshing' : ''}`.trim()}>
           <span className="kds-empty__icon" aria-hidden="true">

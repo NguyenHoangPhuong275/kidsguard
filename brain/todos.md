@@ -12,4 +12,4 @@
 - [ ] **05-encrypt-oauth-verifier** — Encrypt `oauth_flows.code_verifier` at rest in PostgreSQL.
 - [ ] **06-registration-allowlist** — Add invite/allowlist gate before public production deployment.
 - [ ] **07-source-unlock-ui** — Expose UI control to unlock `primary_source_locked` on child profiles.
-- [x] **08-client-page-test-coverage** — Completed (`tests/client/`: 5 suites / 49 tests covering `Overview`, `Children`, `ChildDetail`, `Rules`, `Alerts`, `Settings`, `Login`, `App` bootstrap/401/`ErrorBoundary`, hooks, overlays, and charts).
+- [x] **08-client-page-test-coverage** — Completed (`tests/client/`: 5 suites / 63 tests covering `Overview`, `Children`, `ChildDetail`, `Rules`, `Alerts`, `Settings`, `Login`, `App` bootstrap/401/offline/`ErrorBoundary`, hooks, overlays, IME type-ahead, and charts).

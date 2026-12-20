@@ -1,9 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api, setCsrfToken, setOnUnauthorized } from './api/client.js';
 import { ErrorBoundary } from './components/ui/ErrorBoundary.jsx';
 import { PAGE_LOADING_FALLBACK } from './components/ui/PageLoadingFallback.jsx';
-import { ToastProvider } from './components/ui/Toast.jsx';
+import { PageSkeleton } from './components/ui/Skeleton.jsx';
+import { ToastProvider, useToast } from './components/ui/Toast.jsx';
+import { useOnlineStatus } from './hooks/useOnlineStatus.js';
 import { routeLoaders } from './routes/loaders.js';
 
 function createRetryableLazy(loader) {
@@ -46,6 +48,26 @@ function SharedStateGuard({ active, onPathChange }) {
   return null;
 }
 
+function OnlineReconnectWatcher({ active, onReconnect }) {
+  const { showToast } = useToast();
+  const { pathname } = useLocation();
+  const pathnameRef = useRef(pathname);
+
+  useLayoutEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+
+  const handleReconnect = useCallback(() => {
+    showToast('Đã kết nối lại mạng.', 'success');
+    if (active) {
+      onReconnect(pathnameRef.current);
+    }
+  }, [active, onReconnect, showToast]);
+
+  useOnlineStatus(handleReconnect);
+  return null;
+}
+
 function RoutedErrorBoundary({ children }) {
   const { pathname } = useLocation();
   return (
@@ -58,6 +80,7 @@ function RoutedErrorBoundary({ children }) {
 export function App() {
   const [parent, setParent] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [childrenList, setChildrenList] = useState([]);
   const [unreadAlertsCount, setUnreadAlertsCount] = useState(0);
 
@@ -78,6 +101,16 @@ export function App() {
     setChildrenList([]);
     setUnreadAlertsCount(0);
   }, []);
+
+  const handleAuthExpired = useCallback(() => {
+    clearAuthState();
+    setSessionExpired(true);
+  }, [clearAuthState]);
+
+  const handleAccountDeleted = useCallback(() => {
+    clearAuthState();
+    setSessionExpired(false);
+  }, [clearAuthState]);
 
   const refreshChildren = useCallback(async () => {
     childrenControllerRef.current?.abort();
@@ -165,12 +198,13 @@ export function App() {
 
   useEffect(() => {
     const controller = new AbortController();
-    setOnUnauthorized(clearAuthState);
+    setOnUnauthorized(handleAuthExpired);
 
     async function bootstrap() {
       try {
         const res = await api.getMe({ signal: controller.signal });
         if (controller.signal.aborted) return;
+        setSessionExpired(false);
         setCsrfToken(res.csrf_token);
         setParent(res.parent);
         setCheckingAuth(false);
@@ -183,6 +217,7 @@ export function App() {
       } catch (err) {
         if (err?.name === 'AbortError' || controller.signal.aborted) return;
         clearAuthState();
+        setSessionExpired(false);
         setCheckingAuth(false);
       }
     }
@@ -194,7 +229,7 @@ export function App() {
       unreadControllerRef.current?.abort();
       setOnUnauthorized(null);
     };
-  }, [clearAuthState, refreshSharedState]);
+  }, [clearAuthState, handleAuthExpired, refreshSharedState]);
 
   const handleLogout = useCallback(async () => {
     try {
@@ -203,23 +238,28 @@ export function App() {
       // Clear local session state even if network/server logout fails
     } finally {
       clearAuthState();
+      setSessionExpired(false);
     }
   }, [clearAuthState]);
 
   if (checkingAuth) {
     return (
       <div className="kds-app-loading">
-        <div className="kds-banner" role="status" aria-live="polite">
-          Đang kiểm tra phiên đăng nhập...
-        </div>
+        <PageSkeleton label="Đang kiểm tra phiên đăng nhập..." variant="default" />
       </div>
     );
   }
+
+  const loginRedirectTarget = sessionExpired ? '/login?error=session_expired' : '/login';
 
   return (
     <ToastProvider>
       <BrowserRouter>
         <SharedStateGuard active={Boolean(parent)} onPathChange={ensureSharedStateForPath} />
+        <OnlineReconnectWatcher
+          active={Boolean(parent)}
+          onReconnect={ensureSharedStateForPath}
+        />
         <RoutedErrorBoundary>
           <Suspense fallback={PAGE_LOADING_FALLBACK}>
             <Routes>
@@ -235,7 +275,7 @@ export function App() {
                       onLogout={handleLogout}
                     />
                   ) : (
-                    <Navigate to="/login" replace />
+                    <Navigate to={loginRedirectTarget} replace />
                   )
                 }
               >
@@ -277,13 +317,16 @@ export function App() {
                       childrenList={childrenList}
                       onParentUpdated={setParent}
                       onDataMutated={handleSharedStateMutated}
-                      onAccountDeleted={clearAuthState}
+                      onAccountDeleted={handleAccountDeleted}
                     />
                   }
                 />
               </Route>
 
-              <Route path="*" element={<Navigate to={parent ? '/' : '/login'} replace />} />
+              <Route
+                path="*"
+                element={<Navigate to={parent ? '/' : loginRedirectTarget} replace />}
+              />
             </Routes>
           </Suspense>
         </RoutedErrorBoundary>

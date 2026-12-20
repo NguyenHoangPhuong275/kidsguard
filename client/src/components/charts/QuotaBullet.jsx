@@ -64,15 +64,18 @@ export function QuotaBullet({
 
   let labelAlignClass = 'kds-bullet__label--center';
   let labelStyle = { left: `${limitPct.toFixed(2)}%` };
-  if (limitPct < 18) {
+  if (limitPct < 26) {
     labelAlignClass = 'kds-bullet__label--start';
     labelStyle = { left: '0%' };
-  } else if (limitPct > 82) {
+  } else if (limitPct > 74) {
     labelAlignClass = 'kds-bullet__label--end';
     labelStyle = { right: '0%' };
   }
 
   const baseSplitClass = isOver ? 'kds-bullet__fill--split-left' : '';
+  const valueText = isOver
+    ? `${formatDuration(safeUsed)} trên ${formatDuration(limitSec)} (${rawPercent}%), vượt giới hạn`
+    : `${formatDuration(safeUsed)} trên ${formatDuration(limitSec)} (${rawPercent}%)`;
 
   return (
     <div
@@ -81,7 +84,7 @@ export function QuotaBullet({
       aria-valuenow={clampedPercent}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuetext={`${formatDuration(safeUsed)} trên ${formatDuration(limitSec)} (${rawPercent}%)`}
+      aria-valuetext={valueText}
       aria-label="Mức sử dụng so với giới hạn ngày"
     >
       <div className="kds-bullet__bar-wrap" aria-hidden="true">

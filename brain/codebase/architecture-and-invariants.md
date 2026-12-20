@@ -2,9 +2,9 @@
 
 - **Monorepo layout (no root `package.json`):**
   - `server/` — Fastify 5 ESM API (`src/{auth,connectors,jobs,lib,routes,schemas,scripts,services}`), Node `>=22`.
-  - `client/` — React 19 + Vite 6 JSX SPA (`src/{api,components,hooks,pages,routes,styles,utils}`), plain `kds-` BEM CSS.
+  - `client/` — React 19 + Vite 6 JSX SPA (`src/{api,components,hooks,pages,routes,styles,utils}`, `public/` PWA manifest + icons), plain `kds-` BEM CSS (`140` build modules).
   - `database/migrations/001_init.sql` — Single authoritative PostgreSQL 16/17 MVP schema.
-  - `tests/{server,client}/` — `node:test` (`38` tests, `10` suites) + `vitest` (`49` tests, `5` files).
+  - `tests/{server,client}/` — `node:test` (`38` tests, `10` suites) + `vitest` (`63` tests, `5` files).
 - **Hard stack constraints (`MVP.md`):**
   - Plain JavaScript/JSX only (zero `.ts`/`.tsx`).
   - Plain CSS with `kds-` BEM prefix only (zero Tailwind, CSS-in-JS, or chart libraries).
@@ -17,4 +17,5 @@
 - **Route code splitting, resilience & shared UI structure:**
   - `client/src/routes/loaders.js` + `App.jsx` lazy-load all 7 pages plus retryable-lazy `AppLayout`, wrapped in `<ErrorBoundary resetKey={pathname}>`.
   - `vite.config.js` splits `vendor-react`/`vendor-router` and gates test-only aliases behind `process.env.VITEST`.
-  - Shared overlay/modal hooks (`client/src/hooks/{useFloatingPopover,useListboxNavigation,useFocusTrapAndScrollLock}.js`), `floatingMenu.js`, `PageLoadingFallback.jsx`, JS-imported `menu-base.css`, and decomposed page modules under `components/{overview,children,rules}/`.
+  - Shared hooks & UI infrastructure: `client/src/hooks/{useFloatingPopover,useListboxNavigation,useFocusTrapAndScrollLock,useOnlineStatus}.js`, `floatingMenu.js`, `components/layout/BottomNav.jsx`, `components/ui/Skeleton.jsx`, `PageLoadingFallback.jsx`, JS-imported `menu-base.css`, and decomposed page modules under `components/{overview,children,rules}/`.
+  - PWA shell assets (`client/public/`): `manifest.webmanifest`, v6 `favicon.svg`, opaque RGB PNGs (`apple-touch-icon.png` `180×180`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`) with dedicated `client/nginx.conf` MIME/cache/CSP rules.

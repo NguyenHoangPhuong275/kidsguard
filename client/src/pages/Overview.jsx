@@ -6,6 +6,7 @@ import { LiveAlertsFeedCard } from '../components/overview/LiveAlertsFeedCard.js
 import { RealGuidedSetupCard } from '../components/overview/RealGuidedSetupCard.jsx';
 import { ErrorBanner } from '../components/ui/ErrorBanner.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
+import { PageSkeleton } from '../components/ui/Skeleton.jsx';
 import { useAsyncData } from '../hooks/useAsyncData.js';
 import '../styles/components/page-header.css';
 import '../styles/pages/overview.css';
@@ -24,11 +25,7 @@ export function Overview({ onUnreadCountChange }) {
   );
 
   if (loading) {
-    return (
-      <div className="kds-banner" role="status">
-        Đang tải tổng quan hôm nay...
-      </div>
-    );
+    return <PageSkeleton label="Đang tải tổng quan hôm nay..." variant="overview" />;
   }
 
   if (!data) {

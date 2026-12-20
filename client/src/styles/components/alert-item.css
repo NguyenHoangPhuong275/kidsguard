@@ -37,17 +37,8 @@
   background-color: var(--kds-unread-bg);
 }
 
-.kds-alert-item--unread::before,
-.kds-alert-item:hover::before {
+.kds-alert-item--unread::before {
   opacity: 1;
-}
-
-.kds-alert-item:hover {
-  background-color: var(--kds-row-hover);
-}
-
-.kds-alert-item--unread:hover {
-  background-color: var(--kds-unread-bg);
 }
 
 .kds-alert-item:last-child {
@@ -110,10 +101,43 @@
   flex-shrink: 0;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .kds-alert-item:hover::before {
+    opacity: 1;
+  }
+
+  .kds-alert-item:hover {
+    background-color: var(--kds-row-hover);
+  }
+
+  .kds-alert-item--unread:hover {
+    background-color: var(--kds-unread-bg);
+  }
+}
+
 @media (max-width: 640px) {
   .kds-alert-item {
     flex-direction: column;
     align-items: stretch;
     padding: var(--kds-space-4) var(--kds-space-4) var(--kds-space-4) 20px;
+  }
+}
+
+@media (forced-colors: active) {
+  .kds-alert-item::before {
+    background-color: CanvasText;
+    opacity: 1;
+    forced-color-adjust: none;
+  }
+
+  .kds-alert-item--unread::before,
+  .kds-alert-item--danger::before,
+  .kds-alert-item--warn::before {
+    background-color: Highlight;
+  }
+
+  .kds-alert-item__unread-mark {
+    background-color: Highlight;
+    forced-color-adjust: none;
   }
 }

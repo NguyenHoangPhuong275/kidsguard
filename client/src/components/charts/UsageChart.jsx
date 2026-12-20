@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import '../../styles/components/usage-chart.css';
 import {
   formatDuration,
@@ -15,6 +15,8 @@ const CHART_HEIGHT = 248;
 const SEAM_GAP = 1.5;
 const MIN_TICK_SPACING_PX = 52;
 const LIMIT_TAG_H = 20;
+const MIN_TOUCH_SLOT_PX = 46;
+const MIN_MOBILE_SVG_WIDTH = 520;
 
 function computeXAxisTickIndices(total, slotW) {
   const indices = new Set();
@@ -35,12 +37,17 @@ function computeXAxisTickIndices(total, slotW) {
   return indices;
 }
 
-function computeUsageChartLayout(data, dailyLimitMinutes) {
+function computeLimitMetrics(dailyLimitMinutes) {
   const limitSeconds = dailyLimitMinutes && dailyLimitMinutes > 0 ? dailyLimitMinutes * 60 : 0;
   const limitLabelText = limitSeconds > 0 ? `Giới hạn ${dailyLimitMinutes}p` : '';
   const limitTagW = limitLabelText
     ? Math.max(86, Math.ceil(limitLabelText.length * 6.5 + 18))
     : 0;
+  return { limitSeconds, limitLabelText, limitTagW };
+}
+
+function computeUsageChartLayout(data, dailyLimitMinutes, chartWidth = CHART_WIDTH) {
+  const { limitSeconds, limitLabelText, limitTagW } = computeLimitMetrics(dailyLimitMinutes);
 
   const pad = {
     top: 22,
@@ -48,7 +55,7 @@ function computeUsageChartLayout(data, dailyLimitMinutes) {
     bottom: 32,
     left: 56,
   };
-  const plotW = CHART_WIDTH - pad.left - pad.right;
+  const plotW = chartWidth - pad.left - pad.right;
   const plotH = CHART_HEIGHT - pad.top - pad.bottom;
   const baselineY = pad.top + plotH;
 
@@ -90,6 +97,7 @@ function computeUsageChartLayout(data, dailyLimitMinutes) {
     limitSeconds > 0 ? baselineY - Math.min(1, limitSeconds / yMax) * plotH : null;
 
   return {
+    chartWidth,
     limitSeconds,
     limitLabelText,
     limitTagW,
@@ -115,6 +123,12 @@ export function UsageChart({
 }) {
   const [hoveredDate, setHoveredDate] = useState(null);
   const [focusedDate, setFocusedDate] = useState(null);
+  const [frameWidth, setFrameWidth] = useState(0);
+  const [scrollState, setScrollState] = useState({
+    canScroll: false,
+    shadowLeft: false,
+    shadowRight: false,
+  });
   const barRefs = useRef(new Map());
   const frameRef = useRef(null);
 
@@ -127,11 +141,41 @@ export function UsageChart({
     excessActive: `${idPrefix}-exc-act`,
   };
 
+  const { effectiveChartWidth, svgMinWidth } = useMemo(() => {
+    if (!Array.isArray(data) || data.length === 0 || frameWidth <= 0) {
+      return { effectiveChartWidth: CHART_WIDTH, svgMinWidth: null };
+    }
+    const isCoarsePointer =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches;
+    const isTouchOrNarrow = frameWidth < 640 || isCoarsePointer;
+    if (!isTouchOrNarrow) {
+      return { effectiveChartWidth: CHART_WIDTH, svgMinWidth: null };
+    }
+
+    const { limitSeconds, limitTagW } = computeLimitMetrics(dailyLimitMinutes);
+    const padX = 56 + (limitSeconds > 0 ? limitTagW + 14 : 16);
+    const requiredTouchWidth = Math.max(
+      MIN_MOBILE_SVG_WIDTH,
+      Math.ceil(padX + data.length * MIN_TOUCH_SLOT_PX)
+    );
+
+    if (frameWidth < requiredTouchWidth) {
+      return {
+        effectiveChartWidth: Math.max(CHART_WIDTH, requiredTouchWidth),
+        svgMinWidth: requiredTouchWidth,
+      };
+    }
+
+    return { effectiveChartWidth: CHART_WIDTH, svgMinWidth: null };
+  }, [data, dailyLimitMinutes, frameWidth]);
+
   const model = useMemo(() => {
     if (!Array.isArray(data) || data.length === 0) return null;
     if (!data.some((d) => Number(d.foreground_seconds) > 0)) return null;
 
-    const layout = computeUsageChartLayout(data, dailyLimitMinutes);
+    const layout = computeUsageChartLayout(data, dailyLimitMinutes, effectiveChartWidth);
     const {
       limitSeconds,
       limitLabelText,
@@ -152,8 +196,10 @@ export function UsageChart({
     const bars = data.map((item, idx) => {
       itemsByDate.set(item.date, item);
       const secs = Number(item.foreground_seconds) || 0;
+      const launches = Number(item.launch_count) || 0;
       const barH = secs > 0 ? Math.max(4, (secs / yMax) * plotH) : 0;
-      const x = pad.left + idx * slotW + (slotW - barW) / 2;
+      const slotX = pad.left + idx * slotW;
+      const x = slotX + (slotW - barW) / 2;
       const topY = baselineY - barH;
       const limitApplies = isLimitApplicable(item.date, limitSeconds, dailyLimitDays);
       const overLimit = limitApplies && secs > limitSeconds && limitY !== null;
@@ -162,20 +208,29 @@ export function UsageChart({
       const excessY = overLimit ? limitY - SEAM_GAP - excessH : topY;
       const visualTopY = overLimit ? Math.min(topY, excessY) : topY;
 
+      const ariaParts = [
+        `Ngày ${item.date}: ${formatDuration(secs)}`,
+        `${launches} lượt mở app`,
+      ];
+      if (overLimit) {
+        ariaParts.push(`vượt giới hạn ${formatDuration(secs - limitSeconds)}`);
+      }
+
       return {
         date: item.date,
         secs,
+        slotX,
         x,
-        colBgX: pad.left + idx * slotW + 2,
+        colBgX: slotX + 2,
         colBgW: Math.max(0, slotW - 4),
-        centerX: pad.left + idx * slotW + slotW / 2,
+        centerX: slotX + slotW / 2,
         barCenterX: x + barW / 2,
         overLimit,
         basePath: secs > 0 && !overLimit ? roundedTopRectPath(x, topY, barW, barH, barRadius) : null,
         excessPath:
           secs > 0 && overLimit ? roundedTopRectPath(x, excessY, barW, excessH, barRadius) : null,
         selDotY: Math.max(6, visualTopY - 8),
-        ariaLabel: `Ngày ${item.date}: ${formatDuration(secs)}`,
+        ariaLabel: ariaParts.join(', '),
         xTickLabel: xTickIndices.has(idx) ? formatShortDate(item.date) : null,
       };
     });
@@ -199,7 +254,48 @@ export function UsageChart({
       limitTagY,
       animKey,
     };
-  }, [data, dailyLimitMinutes, dailyLimitDays]);
+  }, [data, dailyLimitMinutes, dailyLimitDays, effectiveChartWidth]);
+
+  const syncScrollIndicators = useCallback(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    const canScroll = maxScroll > 1;
+    const shadowLeft = canScroll && el.scrollLeft > 2;
+    const shadowRight = canScroll && el.scrollLeft < maxScroll - 2;
+    setScrollState((prev) =>
+      prev.canScroll === canScroll &&
+      prev.shadowLeft === shadowLeft &&
+      prev.shadowRight === shadowRight
+        ? prev
+        : { canScroll, shadowLeft, shadowRight }
+    );
+  }, []);
+
+  const hasModel = Boolean(model);
+
+  useLayoutEffect(() => {
+    if (!hasModel) return undefined;
+    const el = frameRef.current;
+    if (!el) return undefined;
+
+    const measureFrame = () => {
+      const nextWidth = Math.round(el.clientWidth || 0);
+      setFrameWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+      syncScrollIndicators();
+    };
+
+    measureFrame();
+
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measureFrame);
+      return () => window.removeEventListener('resize', measureFrame);
+    }
+
+    const observer = new ResizeObserver(measureFrame);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasModel, syncScrollIndicators]);
 
   const animKeyForScroll = model?.animKey || '';
   const barsForScroll = model?.bars || null;
@@ -209,7 +305,10 @@ export function UsageChart({
       const el = frameRef.current;
       if (!el || !barsForScroll || barsForScroll.length === 0) return;
       const maxScroll = el.scrollWidth - el.clientWidth;
-      if (maxScroll <= 0) return;
+      if (maxScroll <= 0) {
+        syncScrollIndicators();
+        return;
+      }
 
       if (selectedDate) {
         const idx = barsForScroll.findIndex((b) => b.date === selectedDate);
@@ -217,17 +316,21 @@ export function UsageChart({
           const ratio = barsForScroll.length > 1 ? idx / (barsForScroll.length - 1) : 1;
           if (ratio >= 0.65) {
             el.scrollLeft = maxScroll;
+            syncScrollIndicators();
             return;
           }
-          const targetCenter = (barsForScroll[idx].centerX / CHART_WIDTH) * el.scrollWidth;
+          const targetCenter =
+            (barsForScroll[idx].centerX / effectiveChartWidth) * el.scrollWidth;
           el.scrollLeft = Math.max(
             0,
             Math.min(maxScroll, Math.round(targetCenter - el.clientWidth / 2))
           );
+          syncScrollIndicators();
           return;
         }
       }
       el.scrollLeft = maxScroll;
+      syncScrollIndicators();
     };
 
     syncScroll();
@@ -240,7 +343,7 @@ export function UsageChart({
         window.cancelAnimationFrame(rafId);
       }
     };
-  }, [animKeyForScroll, barsForScroll, selectedDate]);
+  }, [animKeyForScroll, barsForScroll, selectedDate, effectiveChartWidth, svgMinWidth, syncScrollIndicators]);
 
   if (!model) {
     return (
@@ -255,11 +358,13 @@ export function UsageChart({
   }
 
   const {
+    chartWidth,
     limitSeconds,
     pad,
     plotW,
     plotH,
     baselineY,
+    slotW,
     barW,
     yTicks,
     limitY,
@@ -300,6 +405,14 @@ export function UsageChart({
     barRefs.current.get(targetDate)?.focus();
   };
 
+  const frameClasses = [
+    'kds-usage-chart__frame',
+    scrollState.shadowLeft ? 'kds-usage-chart__frame--shadow-left' : '',
+    scrollState.shadowRight ? 'kds-usage-chart__frame--shadow-right' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   return (
     <div className="kds-usage-chart">
       <div className="kds-usage-chart__bar" aria-live="polite">
@@ -322,7 +435,7 @@ export function UsageChart({
             </>
           ) : (
             <span className="kds-usage-chart__meta">
-              Di chuột hoặc bấm vào một ngày để xem chi tiết ứng dụng
+              Chạm hoặc bấm vào một ngày để xem chi tiết ứng dụng
             </span>
           )}
         </div>
@@ -339,218 +452,246 @@ export function UsageChart({
         </div>
       </div>
 
-      <div ref={frameRef} className="kds-usage-chart__frame">
-        <svg
-          className="kds-usage-chart__svg"
-          viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-          role="group"
-          aria-label="Biểu đồ thời gian sử dụng thiết bị theo ngày"
+      <div className="kds-usage-chart__frame-outer">
+        <div
+          ref={frameRef}
+          className={frameClasses}
+          style={svgMinWidth ? { overflowX: 'auto' } : undefined}
+          onScroll={syncScrollIndicators}
         >
-          <defs>
-            <linearGradient id={gradIds.base} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--kds-chart-base)" />
-              <stop offset="100%" stopColor="var(--kds-chart-base-bar)" />
-            </linearGradient>
-            <linearGradient id={gradIds.baseActive} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--kds-chart-base-active)" />
-              <stop offset="100%" stopColor="#4f46e5" />
-            </linearGradient>
-            <linearGradient id={gradIds.excess} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#fb7185" />
-              <stop offset="100%" stopColor="var(--kds-chart-excess)" />
-            </linearGradient>
-            <linearGradient id={gradIds.excessActive} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#f43f5e" />
-              <stop offset="100%" stopColor="var(--kds-chart-excess-active)" />
-            </linearGradient>
-          </defs>
+          <svg
+            className="kds-usage-chart__svg"
+            style={
+              svgMinWidth
+                ? { width: `${svgMinWidth}px`, minWidth: `${svgMinWidth}px` }
+                : undefined
+            }
+            viewBox={`0 0 ${chartWidth} ${CHART_HEIGHT}`}
+            role="group"
+            aria-label="Biểu đồ thời gian sử dụng thiết bị theo ngày"
+          >
+            <defs>
+              <linearGradient id={gradIds.base} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="var(--kds-chart-base)" />
+                <stop offset="100%" stopColor="var(--kds-chart-base-bar)" />
+              </linearGradient>
+              <linearGradient id={gradIds.baseActive} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="var(--kds-chart-base-active)" />
+                <stop offset="100%" stopColor="#4f46e5" />
+              </linearGradient>
+              <linearGradient id={gradIds.excess} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#fb7185" />
+                <stop offset="100%" stopColor="var(--kds-chart-excess)" />
+              </linearGradient>
+              <linearGradient id={gradIds.excessActive} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#f43f5e" />
+                <stop offset="100%" stopColor="var(--kds-chart-excess-active)" />
+              </linearGradient>
+            </defs>
 
-          {yTicks.map((t, idx) => (
-            <g key={t.secs}>
-              <line
-                x1={pad.left}
-                y1={t.y}
-                x2={pad.left + plotW}
-                y2={t.y}
-                className={idx === 0 ? 'kds-usage-chart__baseline' : 'kds-usage-chart__grid'}
-              />
-              <text
-                x={pad.left - 10}
-                y={t.y + 4}
-                textAnchor="end"
-                className="kds-usage-chart__y-axis"
-              >
-                {t.label}
-              </text>
-            </g>
-          ))}
-
-          <g key={animKey}>
-            {bars.map((bar, idx) => {
-              const isSelected = selectedDate === bar.date;
-              const isActive = isSelected || hoveredDate === bar.date;
-              const baseFill = `url(#${isActive ? gradIds.baseActive : gradIds.base})`;
-              const excessFill = `url(#${isActive ? gradIds.excessActive : gradIds.excess})`;
-
-              return (
-                <g
-                  key={bar.date}
-                  ref={(node) => {
-                    if (node) barRefs.current.set(bar.date, node);
-                    else barRefs.current.delete(bar.date);
-                  }}
-                  tabIndex={rovingDate === bar.date ? 0 : -1}
-                  role="button"
-                  aria-pressed={isSelected}
-                  aria-label={bar.ariaLabel}
-                  className="kds-usage-chart__col"
-                  style={{ '--bar-delay': `${Math.min(idx * 14, 168)}ms` }}
-                  onMouseEnter={() => setHoveredDate(bar.date)}
-                  onMouseLeave={() => setHoveredDate(null)}
-                  onFocus={() => {
-                    setFocusedDate(bar.date);
-                    setHoveredDate(bar.date);
-                  }}
-                  onBlur={() => setHoveredDate(null)}
-                  onClick={() => {
-                    setFocusedDate(bar.date);
-                    onSelectDate?.(bar.date);
-                  }}
-                  onKeyDown={(e) => {
-                    if (isActivateKey(e)) {
-                      e.preventDefault();
-                      onSelectDate?.(bar.date);
-                    } else if (e.key === 'ArrowRight') {
-                      e.preventDefault();
-                      focusBarByIndex(idx + 1);
-                    } else if (e.key === 'ArrowLeft') {
-                      e.preventDefault();
-                      focusBarByIndex(idx - 1);
-                    } else if (e.key === 'Home') {
-                      e.preventDefault();
-                      focusBarByIndex(0);
-                    } else if (e.key === 'End') {
-                      e.preventDefault();
-                      focusBarByIndex(bars.length - 1);
-                    }
-                  }}
+            {yTicks.map((t, idx) => (
+              <g key={t.secs}>
+                <line
+                  x1={pad.left}
+                  y1={t.y}
+                  x2={pad.left + plotW}
+                  y2={t.y}
+                  className={idx === 0 ? 'kds-usage-chart__baseline' : 'kds-usage-chart__grid'}
+                />
+                <text
+                  x={pad.left - 10}
+                  y={t.y + 4}
+                  textAnchor="end"
+                  aria-hidden="true"
+                  className="kds-usage-chart__y-axis"
                 >
-                  <rect
-                    x={bar.colBgX}
-                    y={pad.top}
-                    width={bar.colBgW}
-                    height={plotH}
-                    rx={8}
-                    className={
-                      isSelected ? 'kds-usage-chart__col-bg--selected' : 'kds-usage-chart__col-bg'
-                    }
-                  />
+                  {t.label}
+                </text>
+              </g>
+            ))}
 
-                  {(bar.basePath || bar.excessPath) && (
-                    <g className="kds-usage-chart__bar-group">
-                      {bar.basePath && (
-                        <path d={bar.basePath} fill={baseFill} className="kds-usage-chart__base" />
-                      )}
+            <g key={animKey}>
+              {bars.map((bar, idx) => {
+                const isSelected = selectedDate === bar.date;
+                const isActive = isSelected || hoveredDate === bar.date;
+                const baseFill = `url(#${isActive ? gradIds.baseActive : gradIds.base})`;
+                const excessFill = `url(#${isActive ? gradIds.excessActive : gradIds.excess})`;
 
-                      {bar.excessPath && (
-                        <>
-                          <rect
-                            x={bar.x}
-                            y={limitY}
-                            width={barW}
-                            height={Math.max(0, baselineY - limitY)}
-                            fill={baseFill}
-                            className="kds-usage-chart__base"
-                          />
-                          <rect
-                            x={bar.x}
-                            y={limitY - SEAM_GAP}
-                            width={barW}
-                            height={SEAM_GAP}
-                            className="kds-usage-chart__seam"
-                          />
-                          <path
-                            d={bar.excessPath}
-                            fill={excessFill}
-                            className="kds-usage-chart__excess"
-                          />
-                        </>
-                      )}
-                    </g>
-                  )}
-
-                  {isSelected && bar.secs > 0 && (
-                    <circle
-                      cx={bar.barCenterX}
-                      cy={bar.selDotY}
-                      r={3}
-                      className={
-                        bar.overLimit
-                          ? 'kds-usage-chart__sel-dot kds-usage-chart__sel-dot--danger'
-                          : 'kds-usage-chart__sel-dot'
+                return (
+                  <g
+                    key={bar.date}
+                    ref={(node) => {
+                      if (node) barRefs.current.set(bar.date, node);
+                      else barRefs.current.delete(bar.date);
+                    }}
+                    tabIndex={rovingDate === bar.date ? 0 : -1}
+                    role="button"
+                    aria-pressed={isSelected}
+                    aria-label={bar.ariaLabel}
+                    className="kds-usage-chart__col"
+                    style={{ '--bar-delay': `${Math.min(idx * 14, 168)}ms` }}
+                    onMouseEnter={() => setHoveredDate(bar.date)}
+                    onMouseLeave={() => setHoveredDate(null)}
+                    onFocus={() => {
+                      setFocusedDate(bar.date);
+                      setHoveredDate(bar.date);
+                    }}
+                    onBlur={() => setHoveredDate(null)}
+                    onClick={() => {
+                      setFocusedDate(bar.date);
+                      onSelectDate?.(bar.date);
+                    }}
+                    onKeyDown={(e) => {
+                      if (isActivateKey(e)) {
+                        e.preventDefault();
+                        onSelectDate?.(bar.date);
+                      } else if (e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        focusBarByIndex(idx + 1);
+                      } else if (e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        focusBarByIndex(idx - 1);
+                      } else if (e.key === 'Home') {
+                        e.preventDefault();
+                        focusBarByIndex(0);
+                      } else if (e.key === 'End') {
+                        e.preventDefault();
+                        focusBarByIndex(bars.length - 1);
                       }
-                    />
-                  )}
-
-                  {isSelected && bar.secs === 0 && (
+                    }}
+                  >
                     <rect
-                      x={bar.x}
-                      y={baselineY - 3}
-                      width={barW}
-                      height={3}
-                      rx={1.5}
-                      className="kds-usage-chart__zero-selected"
+                      x={bar.slotX}
+                      y={pad.top}
+                      width={slotW}
+                      height={plotH}
+                      fill="transparent"
                     />
-                  )}
-
-                  {bar.xTickLabel && (
-                    <text
-                      x={bar.centerX}
-                      y={CHART_HEIGHT - 10}
-                      textAnchor="middle"
+                    <rect
+                      x={bar.colBgX}
+                      y={pad.top}
+                      width={bar.colBgW}
+                      height={plotH}
+                      rx={8}
                       className={
-                        isSelected
-                          ? 'kds-usage-chart__x-axis kds-usage-chart__x-axis--active'
-                          : 'kds-usage-chart__x-axis'
+                        isSelected ? 'kds-usage-chart__col-bg--selected' : 'kds-usage-chart__col-bg'
                       }
-                    >
-                      {bar.xTickLabel}
-                    </text>
-                  )}
-                </g>
-              );
-            })}
-          </g>
+                    />
 
-          {limitY !== null && (
-            <g className="kds-usage-chart__limit-overlay">
-              <line
-                x1={pad.left}
-                y1={limitLineY}
-                x2={pad.left + plotW + 6}
-                y2={limitLineY}
-                className="kds-usage-chart__limit-line"
-              />
-              <rect
-                x={limitTagX}
-                y={limitTagY}
-                width={limitTagW}
-                height={LIMIT_TAG_H}
-                rx={10}
-                className="kds-usage-chart__limit-badge"
-              />
-              <text
-                x={limitTagX + limitTagW / 2}
-                y={limitTagY + 13.5}
-                textAnchor="middle"
-                className="kds-usage-chart__limit-label"
-              >
-                {limitLabelText}
-              </text>
+                    {(bar.basePath || bar.excessPath) && (
+                      <g className="kds-usage-chart__bar-group">
+                        {bar.basePath && (
+                          <path d={bar.basePath} fill={baseFill} className="kds-usage-chart__base" />
+                        )}
+
+                        {bar.excessPath && (
+                          <>
+                            <rect
+                              x={bar.x}
+                              y={limitY}
+                              width={barW}
+                              height={Math.max(0, baselineY - limitY)}
+                              fill={baseFill}
+                              className="kds-usage-chart__base"
+                            />
+                            <rect
+                              x={bar.x}
+                              y={limitY - SEAM_GAP}
+                              width={barW}
+                              height={SEAM_GAP}
+                              className="kds-usage-chart__seam"
+                            />
+                            <path
+                              d={bar.excessPath}
+                              fill={excessFill}
+                              className="kds-usage-chart__excess"
+                            />
+                          </>
+                        )}
+                      </g>
+                    )}
+
+                    {isSelected && bar.secs > 0 && (
+                      <circle
+                        cx={bar.barCenterX}
+                        cy={bar.selDotY}
+                        r={3}
+                        className={
+                          bar.overLimit
+                            ? 'kds-usage-chart__sel-dot kds-usage-chart__sel-dot--danger'
+                            : 'kds-usage-chart__sel-dot'
+                        }
+                      />
+                    )}
+
+                    {isSelected && bar.secs === 0 && (
+                      <rect
+                        x={bar.x}
+                        y={baselineY - 3}
+                        width={barW}
+                        height={3}
+                        rx={1.5}
+                        className="kds-usage-chart__zero-selected"
+                      />
+                    )}
+
+                    {bar.xTickLabel && (
+                      <text
+                        x={bar.centerX}
+                        y={CHART_HEIGHT - 10}
+                        textAnchor="middle"
+                        aria-hidden="true"
+                        className={
+                          isSelected
+                            ? 'kds-usage-chart__x-axis kds-usage-chart__x-axis--active'
+                            : 'kds-usage-chart__x-axis'
+                        }
+                      >
+                        {bar.xTickLabel}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
             </g>
-          )}
-        </svg>
+
+            {limitY !== null && (
+              <g className="kds-usage-chart__limit-overlay">
+                <line
+                  x1={pad.left}
+                  y1={limitLineY}
+                  x2={pad.left + plotW + 6}
+                  y2={limitLineY}
+                  className="kds-usage-chart__limit-line"
+                />
+                <rect
+                  x={limitTagX}
+                  y={limitTagY}
+                  width={limitTagW}
+                  height={LIMIT_TAG_H}
+                  rx={10}
+                  className="kds-usage-chart__limit-badge"
+                />
+                <text
+                  x={limitTagX + limitTagW / 2}
+                  y={limitTagY + 13.5}
+                  textAnchor="middle"
+                  aria-hidden="true"
+                  className="kds-usage-chart__limit-label"
+                >
+                  {limitLabelText}
+                </text>
+              </g>
+            )}
+          </svg>
+        </div>
       </div>
+
+      {scrollState.canScroll && (
+        <p className="kds-usage-chart__swipe-hint" aria-hidden="true">
+          Vuốt ngang để xem các ngày trước
+        </p>
+      )}
     </div>
   );
 }
