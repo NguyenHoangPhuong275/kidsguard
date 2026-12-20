@@ -10,6 +10,7 @@ import { createGoogleOAuthClient, validateIdTokenClaims } from '../../server/src
 import { loadConfig } from '../../server/src/config.js';
 import { buildDemoSeedDataset } from '../../server/src/connectors/mock.js';
 import { withTransaction } from '../../server/src/db.js';
+import { startOfflineCheckScheduler } from '../../server/src/jobs/offline-check.js';
 import { sanitizeAuditPayload } from '../../server/src/lib/audit.js';
 import {
   createPkceChallenge,
@@ -30,8 +31,17 @@ import {
   validateAndNormalizeRulePayload,
 } from '../../server/src/schemas/rules.js';
 import { validateChildInput } from '../../server/src/services/children.js';
+import {
+  extractBearerToken,
+  generatePairingCode,
+  normalizePairingCode,
+  PAIRING_CODE_ALPHABET,
+} from '../../server/src/services/devices.js';
 import { evaluateRulesForDate } from '../../server/src/services/rule-evaluator.js';
-import { resolveUsageDateRange } from '../../server/src/services/usage.js';
+import {
+  resolveUsageDateRange,
+  validateAndNormalizeUsageIngestion,
+} from '../../server/src/services/usage.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VALID_CSRF_SECRET = '0123456789abcdef0123456789abcdef';
@@ -836,5 +846,190 @@ describe('001_init.sql MVP schema invariants', () => {
     assert.equal(/alerts_child_created_idx/.test(sql), false);
     assert.match(sql, /foreground_seconds BETWEEN 0 AND 90000/);
     assert.match(sql, /target_type IN \('parent', 'child', 'device', 'rule'\)/);
+  });
+});
+
+describe('Phase 2 device pairing & usage ingestion helpers', () => {
+  it('generates unambiguous 8-char XXXX-XXXX pairing codes and normalizes user input', () => {
+    const allowed = new Set(PAIRING_CODE_ALPHABET);
+    assert.equal(allowed.has('0'), false);
+    assert.equal(allowed.has('O'), false);
+    assert.equal(allowed.has('1'), false);
+    assert.equal(allowed.has('I'), false);
+
+    for (let i = 0; i < 20; i += 1) {
+      const { raw, formatted } = generatePairingCode();
+      assert.equal(raw.length, 8);
+      assert.match(formatted, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/);
+      assert.equal(normalizePairingCode(`  ${formatted.toLowerCase().replace('-', ' - ')}  `), raw);
+    }
+  });
+
+  it('extracts valid Bearer tokens and rejects malformed or NUL-byte Authorization headers', () => {
+    assert.equal(extractBearerToken('Bearer abc_123-XYZ'), 'abc_123-XYZ');
+    assert.equal(extractBearerToken('  bearer   tokenValue  '), 'tokenValue');
+    assert.equal(extractBearerToken(undefined), null);
+    assert.equal(extractBearerToken('Basic dXNlcjpwYXNz'), null);
+    assert.equal(extractBearerToken('Bearer '), null);
+    assert.equal(extractBearerToken('Bearer two tokens'), null);
+    assert.equal(extractBearerToken('Bearer bad\0token'), null);
+    assert.equal(extractBearerToken(`Bearer ${'a'.repeat(513)}`), null);
+  });
+
+  it('starts and stops startOfflineCheckScheduler cleanly without timer leaks', async () => {
+    const fakeDb = { query: async () => ({ rows: [], rowCount: 0 }) };
+    const fakeLogger = { info() {}, error() {} };
+    const stop = startOfflineCheckScheduler(fakeDb, fakeLogger, 60_000);
+    assert.equal(typeof stop, 'function');
+    await stop();
+  });
+
+  it('validates reported_at window, snapshot date bounds, NUL bytes, and deduplicates (date, package_name) via MAX', () => {
+    const fixedNow = new Date('2026-12-21T05:00:00.000Z'); // 2026-12-21 12:00 Asia/Ho_Chi_Minh
+
+    const normalized = validateAndNormalizeUsageIngestion(
+      {
+        reported_at: '2026-12-21T04:58:00Z',
+        battery_level: 84,
+        is_charging: true,
+        os_version: '  Android 15  ',
+        agent_version: ' adb-bridge/1.0 ',
+        snapshots: [
+          {
+            date: '2026-12-21',
+            package_name: ' com.google.android.youtube ',
+            app_name: 'YouTube Old',
+            foreground_seconds: 1200,
+            launch_count: 15,
+          },
+          {
+            date: '2026-12-21',
+            package_name: 'com.google.android.youtube',
+            app_name: 'YouTube',
+            foreground_seconds: 2100,
+            launch_count: 9,
+          },
+          {
+            date: '2026-12-22', // childToday + 1 allowed for TZ skew
+            package_name: 'com.duolingo',
+            app_name: 'Duolingo',
+            foreground_seconds: 600,
+          },
+        ],
+      },
+      { timeZone: 'Asia/Ho_Chi_Minh', now: fixedNow }
+    );
+
+    assert.equal(normalized.reportedAtIso, '2026-12-21T04:58:00.000Z');
+    assert.equal(normalized.osVersion, 'Android 15');
+    assert.equal(normalized.agentVersion, 'adb-bridge/1.0');
+    assert.equal(normalized.childToday, '2026-12-21');
+    assert.equal(normalized.snapshots.length, 2);
+    const yt = normalized.snapshots.find((s) => s.package_name === 'com.google.android.youtube');
+    assert.equal(yt.foreground_seconds, 2100);
+    assert.equal(yt.launch_count, 15);
+    assert.equal(yt.app_name, 'YouTube');
+    const duo = normalized.snapshots.find((s) => s.package_name === 'com.duolingo');
+    assert.equal(duo.launch_count, 0);
+
+    // Rejects future (>5m), too old (>30d), and invalid calendar reported_at with INVALID_REPORTED_AT
+    for (const badTs of [
+      '2026-12-21T05:06:00.000Z',
+      '2026-11-20T04:59:59.000Z',
+      '2026-02-30T10:00:00Z',
+      'not-a-timestamp',
+      '2026-12-21',
+    ]) {
+      assert.throws(
+        () =>
+          validateAndNormalizeUsageIngestion(
+            { reported_at: badTs, snapshots: [] },
+            { timeZone: 'Asia/Ho_Chi_Minh', now: fixedNow }
+          ),
+        (err) => err.statusCode === 400 && err.code === 'INVALID_REPORTED_AT'
+      );
+    }
+
+    // Rejects snapshot date > childToday + 1 and < MIN_USAGE_DATE
+    for (const badDate of ['2026-12-23', '1999-12-31', '2026-02-30']) {
+      assert.throws(
+        () =>
+          validateAndNormalizeUsageIngestion(
+            {
+              reported_at: '2026-12-21T05:00:00Z',
+              snapshots: [
+                {
+                  date: badDate,
+                  package_name: 'com.test',
+                  app_name: 'Test',
+                  foreground_seconds: 60,
+                  launch_count: 1,
+                },
+              ],
+            },
+            { timeZone: 'Asia/Ho_Chi_Minh', now: fixedNow }
+          ),
+        (err) => err.statusCode === 400 && err.code === 'VALIDATION_ERROR'
+      );
+    }
+
+    // Rejects NUL bytes in header and snapshot strings
+    assert.throws(
+      () =>
+        validateAndNormalizeUsageIngestion(
+          { reported_at: '2026-12-21T05:00:00Z', os_version: 'Android\u000015', snapshots: [] },
+          { timeZone: 'Asia/Ho_Chi_Minh', now: fixedNow }
+        ),
+      (err) => err.statusCode === 400 && err.code === 'VALIDATION_ERROR'
+    );
+    assert.throws(
+      () =>
+        validateAndNormalizeUsageIngestion(
+          {
+            reported_at: '2026-12-21T05:00:00Z',
+            snapshots: [
+              {
+                date: '2026-12-21',
+                package_name: 'com.bad\u0000pkg',
+                app_name: 'Bad',
+                foreground_seconds: 10,
+                launch_count: 1,
+              },
+            ],
+          },
+          { timeZone: 'Asia/Ho_Chi_Minh', now: fixedNow }
+        ),
+      (err) => err.statusCode === 400 && err.code === 'VALIDATION_ERROR'
+    );
+  });
+});
+
+describe('002_device_pairing.sql Phase 2 schema invariants', () => {
+  const rawSql = fs.readFileSync(
+    path.resolve(__dirname, '../../database/migrations/002_device_pairing.sql'),
+    'utf8'
+  );
+  const sql = rawSql.replace(/--.*$/gm, '');
+
+  it('uses BIGINT identity, TEXT, TIMESTAMPTZ, composite FK, and required indexes with zero forbidden types', () => {
+    assert.match(sql, /CREATE TABLE device_pairing_codes/);
+    assert.match(sql, /id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY/);
+    assert.match(sql, /code_hash TEXT NOT NULL UNIQUE/);
+    assert.match(
+      sql,
+      /FOREIGN KEY \(child_id, parent_id\)[\s\S]*REFERENCES children \(id, parent_id\)[\s\S]*ON DELETE CASCADE/
+    );
+    assert.match(
+      sql,
+      /CREATE INDEX device_pairing_codes_expires_idx ON device_pairing_codes \(expires_at\)/
+    );
+    assert.match(
+      sql,
+      /CREATE INDEX device_pairing_codes_child_created_idx ON device_pairing_codes \(child_id, created_at DESC\)/
+    );
+    assert.equal(/\bVARCHAR\b/i.test(sql), false);
+    assert.equal(/\bCHAR\s*\(/i.test(sql), false);
+    assert.equal(/\bSERIAL\b/i.test(sql), false);
+    assert.equal(/\bTIMESTAMP\s+(?!WITH)/i.test(sql), false);
   });
 });

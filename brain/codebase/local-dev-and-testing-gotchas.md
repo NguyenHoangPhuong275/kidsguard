@@ -1,6 +1,7 @@
 # Local Dev and Testing Gotchas
 
-- **Zero-Docker local stack:** Run `Set-Location server; npm run dev:stack` (`server/src/scripts/dev-local.js --with-client`). Boots embedded PostgreSQL 16 (`.local-pgdata/pg16`), runs `001_init.sql`, launches a loopback RS256 OIDC emulator (blocked fail-fast when `NODE_ENV=production`), starts Fastify `:3000`, and starts Vite `:5173`.
+- **Zero-Docker local stack:** Run `Set-Location server; npm run dev:stack` (`server/src/scripts/dev-local.js --with-client`). Boots embedded PostgreSQL 16 (`.local-pgdata/pg16`), runs `001_init.sql` + `002_device_pairing.sql`, launches a loopback RS256 OIDC emulator (blocked fail-fast when `NODE_ENV=production`), starts Fastify `:3000`, and starts Vite `:5173`.
+- **Android ADB Bridge local sync:** Run `Set-Location server; npm run adb:sync -- --pair-code XXXX-XXXX` (or `--dry-run --days 7` / `--watch 300`); persists `.local-agent-token.json` at repo root (`0600`, gitignored). Never commit `.local-agent-token.json`.
 - **Server tests need no Docker:** `tests/server/helpers/pg-harness.js` automatically starts an ephemeral `embedded-postgres` 16 instance when `TEST_DATABASE_URL` is unset, resolved via `serverRequire.resolve('embedded-postgres')`.
 - **PowerShell 5.1 shell rules:** Do not use `&&` or `||`; chain with `;` and check `$LASTEXITCODE`.
 - **Vitest cache isolation:** `client/vite.config.js` sets `cacheDir: path.resolve(clientNodeModules, '.vite')` because `test.dir` points to `../tests/client`; without it, Vitest creates a stray repo-root `node_modules/`.

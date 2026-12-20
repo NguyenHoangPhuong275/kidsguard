@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api, formatApiError } from '../api/client.js';
+import { PairDeviceDialog } from '../components/children/PairDeviceDialog.jsx';
 import { PageHeader } from '../components/layout/PageHeader.jsx';
 import { Badge } from '../components/ui/Badge.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.jsx';
 import { ErrorBanner } from '../components/ui/ErrorBanner.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
+import { SelectMenu } from '../components/ui/SelectMenu.jsx';
 import { TimezoneSelect } from '../components/ui/TimezoneSelect.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import '../styles/pages/settings.css';
-import { DEFAULT_TIMEZONE } from '../utils/format.js';
+import { DEFAULT_TIMEZONE, partitionChildrenByDemo } from '../utils/format.js';
 
 export function Settings({
   parent,
@@ -35,6 +38,9 @@ export function Settings({
   const [accountError, setAccountError] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
 
+  const [selectedPairChildId, setSelectedPairChildId] = useState('');
+  const [pairDialogOpen, setPairDialogOpen] = useState(false);
+
   const nameInputRef = useRef(null);
   const confirmEmailInputRef = useRef(null);
 
@@ -49,9 +55,30 @@ export function Settings({
   const initialTz = parent?.timezone || DEFAULT_TIMEZONE;
   const isDirty = name.trim() !== initialName.trim() || timezone !== initialTz;
 
-  const derivedDemoCount = Array.isArray(childrenList)
-    ? childrenList.filter((c) => c.is_demo).length
-    : null;
+  const { realChildren, demoChildren } = partitionChildrenByDemo(childrenList);
+  const activeRealChildren = realChildren.filter((c) => c.status !== 'archived');
+  const pairChildOptions = activeRealChildren.map((c) => ({
+    value: String(c.id),
+    label: c.display_name,
+    meta:
+      c.devices_count !== undefined && c.devices_count !== null
+        ? c.devices_count > 0
+          ? `${c.devices_count} thiết bị`
+          : 'Chưa gắn thiết bị'
+        : '',
+  }));
+
+  const effectivePairChildId = activeRealChildren.some(
+    (c) => String(c.id) === String(selectedPairChildId)
+  )
+    ? String(selectedPairChildId)
+    : activeRealChildren[0]
+      ? String(activeRealChildren[0].id)
+      : '';
+  const selectedPairChild =
+    activeRealChildren.find((c) => String(c.id) === effectivePairChildId) || null;
+
+  const derivedDemoCount = Array.isArray(childrenList) ? demoChildren.length : null;
 
   useEffect(() => {
     if (derivedDemoCount === 0 && demoCleared) {
@@ -258,21 +285,54 @@ export function Settings({
                 <h2 id="kds-set-pair-title" className="kds-settings__sec-title">
                   Ghép nối thiết bị Android
                 </h2>
-                <Badge tone="accent" variant="outline">
-                  Sắp ra mắt
+                <Badge tone="ok" variant="outline">
+                  Sẵn sàng
                 </Badge>
               </div>
               <p className="kds-settings__sec-desc">
-                Đồng bộ trực tiếp từ thiết bị Android của trẻ.
+                Tạo mã dùng một lần để đồng bộ trực tiếp từ thiết bị Android của trẻ.
               </p>
             </div>
           </header>
 
-          <div className="kds-settings__card-body">
-            <p className="kds-settings__text">
-              Tính năng tạo mã ghép nối và đồng bộ máy thật sẽ mở ở bản kế tiếp; hiện bạn có thể
-              trải nghiệm đầy đủ bằng dữ liệu mẫu.
-            </p>
+          <div className="kds-settings__card-body kds-settings__card-stack">
+            {activeRealChildren.length > 0 ? (
+              <>
+                <div className="kds-field">
+                  <label className="kds-field__label" htmlFor="kds-pair-child">
+                    Chọn hồ sơ trẻ thật
+                  </label>
+                  <SelectMenu
+                    id="kds-pair-child"
+                    value={effectivePairChildId}
+                    onChange={setSelectedPairChildId}
+                    options={pairChildOptions}
+                    ariaLabel="Chọn hồ sơ trẻ thật"
+                  />
+                </div>
+                <div className="kds-settings__card-action">
+                  <Button
+                    variant="primary"
+                    disabled={!selectedPairChild}
+                    onClick={() => setPairDialogOpen(true)}
+                  >
+                    <Icon name="smartphone" size={15} />
+                    Tạo mã ghép nối
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="kds-settings__text">
+                  Thêm ít nhất một hồ sơ trẻ thật trước khi tạo mã ghép nối thiết bị Android.
+                </p>
+                <div className="kds-settings__card-action">
+                  <Link to="/children" className="kds-btn kds-btn--primary">
+                    Đi tới Hồ sơ trẻ
+                  </Link>
+                </div>
+              </>
+            )}
           </div>
         </section>
 
@@ -430,6 +490,13 @@ export function Settings({
           )}
         </form>
       </ConfirmDialog>
+
+      <PairDeviceDialog
+        open={pairDialogOpen}
+        child={selectedPairChild}
+        onClose={() => setPairDialogOpen(false)}
+        onPaired={onDataMutated}
+      />
     </div>
   );
 }

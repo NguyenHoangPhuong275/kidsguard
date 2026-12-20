@@ -635,6 +635,96 @@ describe('Dashboard pages (Overview, Children, Rules, Alerts, Settings, Login)',
     expect(screen.getByRole('button', { name: /Xóa dữ liệu demo/i })).toBeDisabled();
   });
 
+  it('Settings renders live Android pairing card with real child SelectMenu and empty-state CTA when only demo/archived children exist', async () => {
+    const parent = {
+      id: '1',
+      email: 'parent@example.com',
+      name: 'Phụ huynh',
+      timezone: 'Asia/Ho_Chi_Minh',
+    };
+    const onDataMutated = vi.fn();
+    const createCodeSpy = vi.spyOn(api, 'createPairingCode').mockResolvedValue({
+      code: 'PAIR-2026',
+      child_id: '2',
+      expires_at: new Date(Date.now() + 600_000).toISOString(),
+      ttl_seconds: 600,
+    });
+
+    const mixedChildren = [
+      { id: '1', display_name: 'Bảo An', is_demo: false, status: 'active', devices_count: 1 },
+      { id: '2', display_name: 'Gia Minh', is_demo: false, status: 'active', devices_count: 0 },
+      { id: '3', display_name: 'Hồ sơ cũ', is_demo: false, status: 'archived', devices_count: 0 },
+      { id: '4', display_name: 'Minh Anh (Demo)', is_demo: true, status: 'active', devices_count: 1 },
+    ];
+
+    const { rerender } = render(
+      <ToastProvider>
+        <MemoryRouter>
+          <Settings
+            parent={parent}
+            childrenList={mixedChildren}
+            onDataMutated={onDataMutated}
+          />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    const pairSection = screen.getByRole('heading', { name: 'Ghép nối thiết bị Android' }).closest('section');
+    expect(within(pairSection).getByText('Sẵn sàng')).toBeInTheDocument();
+    expect(within(pairSection).queryByText('Sắp ra mắt')).not.toBeInTheDocument();
+    expect(document.querySelectorAll('select').length).toBe(0);
+
+    // SelectMenu defaults to first active real child and excludes archived/demo profiles
+    const pairCombo = within(pairSection).getByLabelText('Chọn hồ sơ trẻ thật');
+    expect(pairCombo).toHaveAttribute('id', 'kds-pair-child');
+    expect(pairCombo.value).toBe('1');
+
+    fireEvent.click(pairCombo);
+    const listbox = screen.getByRole('listbox', { name: 'Chọn hồ sơ trẻ thật' });
+    expect(within(listbox).getByRole('option', { name: /Bảo An/i })).toBeInTheDocument();
+    expect(within(listbox).getByRole('option', { name: /Gia Minh/i })).toBeInTheDocument();
+    expect(within(listbox).queryByRole('option', { name: /Hồ sơ cũ/i })).not.toBeInTheDocument();
+    expect(within(listbox).queryByRole('option', { name: /Minh Anh \(Demo\)/i })).not.toBeInTheDocument();
+
+    fireEvent.click(within(listbox).getByRole('option', { name: /Gia Minh/i }));
+    expect(pairCombo.value).toBe('2');
+
+    // Open PairDeviceDialog for selected child
+    fireEvent.click(within(pairSection).getByRole('button', { name: /Tạo mã ghép nối/i }));
+    await waitFor(() => {
+      expect(createCodeSpy).toHaveBeenCalledWith('2', expect.any(Object));
+      expect(screen.getByText('PAIR-2026')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+    expect(onDataMutated).toHaveBeenCalledTimes(1);
+
+    // When only demo or archived children exist, render concise explanation + link to /children
+    rerender(
+      <ToastProvider>
+        <MemoryRouter>
+          <Settings
+            parent={parent}
+            childrenList={[
+              { id: '3', display_name: 'Hồ sơ cũ', is_demo: false, status: 'archived' },
+              { id: '4', display_name: 'Minh Anh (Demo)', is_demo: true, status: 'active' },
+            ]}
+            onDataMutated={onDataMutated}
+          />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    expect(
+      within(pairSection).getByText(
+        'Thêm ít nhất một hồ sơ trẻ thật trước khi tạo mã ghép nối thiết bị Android.'
+      )
+    ).toBeInTheDocument();
+    const ctaLink = within(pairSection).getByRole('link', { name: 'Đi tới Hồ sơ trẻ' });
+    expect(ctaLink).toHaveAttribute('href', '/children');
+    expect(within(pairSection).queryByLabelText('Chọn hồ sơ trẻ thật')).not.toBeInTheDocument();
+  });
+
   it('Rules guards toggle resolve and reject against mid-PATCH filterChildId switch without dropping child B fetch', async () => {
     const childARule = {
       id: '301',

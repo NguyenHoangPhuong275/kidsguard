@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../client/src/api/client.js';
+import { ToastProvider } from '../../client/src/components/ui/Toast.jsx';
 import { ChildDetail } from '../../client/src/pages/ChildDetail.jsx';
 
 const BASE_CHILD = {
@@ -326,5 +327,137 @@ describe('ChildDetail page', () => {
       expect(screen.getByText('Tổng thời lượng: 0 phút')).toBeInTheDocument();
     });
     expect(screen.queryByText('Đang tải bảng ứng dụng...')).not.toBeInTheDocument();
+  });
+
+  it('displays real Android device metadata, opens PairDeviceDialog with reload on close, and revokes active devices after confirmation', async () => {
+    const childWithDevices = {
+      ...BASE_CHILD,
+      status: 'active',
+      devices: [
+        {
+          id: 'd1',
+          child_id: '10',
+          name: 'Galaxy S24 (Real)',
+          platform: 'android',
+          os_version: 'Android 15',
+          agent_version: '1.0.0',
+          battery_level: 84,
+          is_charging: true,
+          is_demo: false,
+          status: 'active',
+          last_seen_at: '2026-12-20T09:00:00.000Z',
+        },
+        {
+          id: 'd2',
+          child_id: '10',
+          name: 'Pixel Cũ',
+          platform: 'android',
+          os_version: 'Android 13',
+          battery_level: 41,
+          is_charging: false,
+          is_demo: false,
+          status: 'revoked',
+          last_seen_at: '2026-12-18T09:00:00.000Z',
+        },
+      ],
+    };
+
+    const getChildSpy = vi.spyOn(api, 'getChild').mockResolvedValue({ data: childWithDevices });
+    vi.spyOn(api, 'getChildUsage').mockResolvedValue(makeUsage());
+    vi.spyOn(api, 'getChildApps').mockResolvedValue(makeApps());
+    const createCodeSpy = vi.spyOn(api, 'createPairingCode').mockResolvedValue({
+      code: 'REAL-7890',
+      child_id: '10',
+      expires_at: new Date(Date.now() + 600_000).toISOString(),
+      ttl_seconds: 600,
+    });
+    const revokeSpy = vi.spyOn(api, 'revokeDevice').mockResolvedValue({
+      device: { ...childWithDevices.devices[0], status: 'revoked' },
+    });
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/children/10']}>
+          <Routes>
+            <Route path="/children/:id" element={<ChildDetail />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Galaxy S24 (Real)')).toBeInTheDocument();
+    });
+
+    const devicesCard = screen.getByRole('heading', { name: 'Thiết bị đang gắn' }).closest('section');
+    expect(within(devicesCard).getByText('Trạng thái đồng bộ và pin gần nhất')).toBeInTheDocument();
+
+    // Active real device metadata
+    expect(within(devicesCard).getByText('Android 15')).toBeInTheDocument();
+    expect(within(devicesCard).getByText('Đang sạc · 84%')).toBeInTheDocument();
+    expect(within(devicesCard).getByText('Đang hoạt động')).toBeInTheDocument();
+
+    // Revoked device metadata without revoke button
+    expect(within(devicesCard).getByText('Pixel Cũ')).toBeInTheDocument();
+    expect(within(devicesCard).getByText('Android 13')).toBeInTheDocument();
+    expect(within(devicesCard).getByText('Pin 41%')).toBeInTheDocument();
+    expect(within(devicesCard).getByText('Đã thu hồi')).toBeInTheDocument();
+
+    // Only 1 revoke button (for active non-demo device)
+    const revokeButtons = within(devicesCard).getAllByRole('button', { name: /Thu hồi/i });
+    expect(revokeButtons).toHaveLength(1);
+
+    // Compact "Ghép thiết bị" button opens PairDeviceDialog and reloads child detail on close
+    fireEvent.click(within(devicesCard).getByRole('button', { name: /Ghép thiết bị/i }));
+    await waitFor(() => {
+      expect(createCodeSpy).toHaveBeenCalledWith('10', expect.any(Object));
+      expect(screen.getByText('REAL-7890')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+    await waitFor(() => {
+      expect(getChildSpy).toHaveBeenCalledTimes(2);
+    });
+
+    // Clicking "Thu hồi" opens ConfirmDialog -> calls api.revokeDevice + Toast + reloads child detail
+    fireEvent.click(within(devicesCard).getByRole('button', { name: /Thu hồi/i }));
+    expect(revokeSpy).not.toHaveBeenCalled();
+
+    const confirmDialog = screen.getByRole('dialog', { name: 'Thu hồi quyền đồng bộ thiết bị' });
+    expect(confirmDialog).toHaveTextContent('Galaxy S24 (Real)');
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Thu hồi thiết bị' }));
+
+    await waitFor(() => {
+      expect(revokeSpy).toHaveBeenCalledWith('d1');
+      expect(document.querySelector('.kds-toast--success')).toHaveTextContent(
+        'Đã thu hồi quyền đồng bộ của thiết bị.'
+      );
+      expect(getChildSpy).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  it('hides Ghép thiết bị button for demo or archived children', async () => {
+    vi.spyOn(api, 'getChild').mockResolvedValueOnce({
+      data: { ...BASE_CHILD, is_demo: true, status: 'active', devices: [] },
+    });
+    vi.spyOn(api, 'getChildUsage').mockResolvedValue(makeUsage());
+    vi.spyOn(api, 'getChildApps').mockResolvedValue(makeApps());
+
+    const demoView = renderChildDetail();
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Thiết bị đang gắn' })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: /Ghép thiết bị/i })).not.toBeInTheDocument();
+    demoView.unmount();
+
+    vi.spyOn(api, 'getChild').mockResolvedValueOnce({
+      data: { ...BASE_CHILD, is_demo: false, status: 'archived', devices: [] },
+    });
+
+    renderChildDetail();
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Thiết bị đang gắn' })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: /Ghép thiết bị/i })).not.toBeInTheDocument();
   });
 });

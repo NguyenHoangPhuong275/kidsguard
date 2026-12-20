@@ -1,3 +1,4 @@
+import { withTransaction } from '../db.js';
 import { requireOwnedChild } from '../lib/db-helpers.js';
 import { AppError } from '../lib/errors.js';
 import {
@@ -7,10 +8,16 @@ import {
   isValidDateString,
   shiftDateString,
 } from '../lib/timezone.js';
+import { hasNullByte } from '../lib/validation.js';
+import { evaluateRulesForDate, insertAlertsBatch } from './rule-evaluator.js';
 
 const MAX_RANGE_DAYS = 90;
 const MIN_USAGE_DATE = '2000-01-01';
 const TOP_APPS_LIMIT = 10;
+const MAX_REPORTED_PAST_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_REPORTED_FUTURE_MS = 5 * 60 * 1000;
+const ISO_TIMESTAMP_RE =
+  /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?:\.\d{1,9})?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 
 export function resolveUsageDateRange({ days, from, to, timeZone, now = new Date() }) {
   const today = formatDateInTimeZone(now, timeZone);
@@ -244,4 +251,365 @@ export async function getChildAppsByDate(
       };
     }),
   };
+}
+
+function normalizeOptionalHeaderField(val, field, maxLen, details) {
+  if (val === undefined || val === null) return null;
+  if (typeof val !== 'string' || hasNullByte(val)) {
+    details.push({ field, message: 'Giá trị chuỗi không hợp lệ.' });
+    return null;
+  }
+  const trimmed = val.trim();
+  if (trimmed.length > maxLen) {
+    details.push({ field, message: `Độ dài tối đa ${maxLen} ký tự.` });
+    return null;
+  }
+  return trimmed === '' ? null : trimmed;
+}
+
+export function validateAndNormalizeUsageIngestion(input, { timeZone, now = new Date() }) {
+  const nowDate = now instanceof Date ? now : new Date(now);
+  const nowMs = nowDate.getTime();
+  const childToday = formatDateInTimeZone(nowDate, timeZone);
+  const maxDate = shiftDateString(childToday, 1);
+
+  const nullOrFieldDetails = [];
+  if (typeof input?.reported_at !== 'string' || hasNullByte(input.reported_at)) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Dữ liệu đồng bộ không hợp lệ.', [
+      { field: 'reported_at', message: 'Thời điểm báo cáo không hợp lệ.' },
+    ]);
+  }
+
+  const osVersion = normalizeOptionalHeaderField(
+    input?.os_version,
+    'os_version',
+    60,
+    nullOrFieldDetails
+  );
+  const agentVersion = normalizeOptionalHeaderField(
+    input?.agent_version,
+    'agent_version',
+    40,
+    nullOrFieldDetails
+  );
+
+  if (nullOrFieldDetails.length > 0) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Dữ liệu đồng bộ không hợp lệ.', nullOrFieldDetails);
+  }
+
+  const rawReportedAt = input.reported_at.trim();
+  const isoMatch = ISO_TIMESTAMP_RE.exec(rawReportedAt);
+  const reportedAtMs = isoMatch && isValidDateString(isoMatch[1]) ? Date.parse(rawReportedAt) : NaN;
+  if (
+    !Number.isFinite(reportedAtMs) ||
+    reportedAtMs < nowMs - MAX_REPORTED_PAST_MS ||
+    reportedAtMs > nowMs + MAX_REPORTED_FUTURE_MS
+  ) {
+    throw new AppError(
+      400,
+      'INVALID_REPORTED_AT',
+      'Thời điểm báo cáo (reported_at) phải là chuẩn ISO-8601 và nằm trong khoảng 30 ngày trước đến 5 phút sau hiện tại.',
+      [{ field: 'reported_at', message: 'Thời điểm báo cáo nằm ngoài phạm vi cho phép.' }]
+    );
+  }
+
+  const rawSnapshots = Array.isArray(input?.snapshots) ? input.snapshots : [];
+  const dedupedMap = new Map();
+  const snapshotDetails = [];
+
+  for (let i = 0; i < rawSnapshots.length; i += 1) {
+    const snap = rawSnapshots[i];
+    if (
+      !snap ||
+      typeof snap.date !== 'string' ||
+      hasNullByte(snap.date) ||
+      !isValidDateString(snap.date) ||
+      snap.date < MIN_USAGE_DATE ||
+      snap.date > maxDate
+    ) {
+      snapshotDetails.push({
+        field: `snapshots.${i}.date`,
+        message: `Ngày phải nằm trong ${MIN_USAGE_DATE} đến ${maxDate}.`,
+      });
+      continue;
+    }
+
+    if (typeof snap.package_name !== 'string' || hasNullByte(snap.package_name)) {
+      snapshotDetails.push({
+        field: `snapshots.${i}.package_name`,
+        message: 'Tên gói ứng dụng không hợp lệ.',
+      });
+      continue;
+    }
+    const pkg = snap.package_name.trim();
+    if (!pkg || pkg.length > 200) {
+      snapshotDetails.push({
+        field: `snapshots.${i}.package_name`,
+        message: 'Tên gói ứng dụng phải từ 1 đến 200 ký tự.',
+      });
+      continue;
+    }
+
+    if (typeof snap.app_name !== 'string' || hasNullByte(snap.app_name)) {
+      snapshotDetails.push({
+        field: `snapshots.${i}.app_name`,
+        message: 'Tên ứng dụng không hợp lệ.',
+      });
+      continue;
+    }
+    const appName = snap.app_name.trim();
+    if (!appName || appName.length > 200) {
+      snapshotDetails.push({
+        field: `snapshots.${i}.app_name`,
+        message: 'Tên ứng dụng phải từ 1 đến 200 ký tự.',
+      });
+      continue;
+    }
+
+    const fgSeconds = snap.foreground_seconds;
+    if (!Number.isInteger(fgSeconds) || fgSeconds < 0 || fgSeconds > 86400) {
+      snapshotDetails.push({
+        field: `snapshots.${i}.foreground_seconds`,
+        message: 'Thời lượng phải là số nguyên từ 0 đến 86400 giây.',
+      });
+      continue;
+    }
+
+    const launchCount = snap.launch_count ?? 0;
+    if (!Number.isInteger(launchCount) || launchCount < 0 || launchCount > 100000) {
+      snapshotDetails.push({
+        field: `snapshots.${i}.launch_count`,
+        message: 'Số lần mở phải là số nguyên từ 0 đến 100000.',
+      });
+      continue;
+    }
+
+    const key = `${snap.date}\0${pkg}`;
+    const existing = dedupedMap.get(key);
+    if (!existing) {
+      dedupedMap.set(key, {
+        date: snap.date,
+        package_name: pkg,
+        app_name: appName,
+        foreground_seconds: fgSeconds,
+        launch_count: launchCount,
+      });
+    } else {
+      if (fgSeconds >= existing.foreground_seconds) {
+        existing.foreground_seconds = fgSeconds;
+        existing.app_name = appName;
+      }
+      if (launchCount > existing.launch_count) {
+        existing.launch_count = launchCount;
+      }
+    }
+  }
+
+  if (snapshotDetails.length > 0) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Dữ liệu sử dụng ứng dụng không hợp lệ.', snapshotDetails);
+  }
+
+  return {
+    reportedAtIso: new Date(reportedAtMs).toISOString(),
+    batteryLevel: input?.battery_level ?? null,
+    isCharging: input?.is_charging ?? null,
+    osVersion,
+    agentVersion,
+    childToday,
+    snapshots: [...dedupedMap.values()],
+  };
+}
+
+export async function ingestAgentUsage(pool, { agentDevice, input, now = new Date() }) {
+  const normalized = validateAndNormalizeUsageIngestion(input, {
+    timeZone: agentDevice.effectiveTimezone,
+    now,
+  });
+
+  return withTransaction(pool, async (client) => {
+    const heartbeatRes = await client.query(
+      `UPDATE devices d
+       SET last_seen_at = now(),
+           battery_level = COALESCE($2::int, d.battery_level),
+           is_charging = COALESCE($3::boolean, d.is_charging),
+           os_version = COALESCE($4::text, d.os_version),
+           agent_version = COALESCE($5::text, d.agent_version),
+           updated_at = now()
+       FROM children c
+       WHERE d.id = $1
+         AND c.id = d.child_id
+         AND d.status = 'active'
+         AND d.is_demo = false
+         AND c.status = 'active'
+         AND c.is_demo = false
+       RETURNING d.id AS device_id,
+                 c.id AS child_id,
+                 c.parent_id,
+                 c.display_name,
+                 c.status`,
+      [
+        agentDevice.deviceId,
+        normalized.batteryLevel,
+        normalized.isCharging,
+        normalized.osVersion,
+        normalized.agentVersion,
+      ]
+    );
+
+    const activeRow = heartbeatRes.rows[0];
+    if (!activeRow) {
+      throw new AppError(
+        401,
+        'INVALID_AGENT_TOKEN',
+        'Token thiết bị không hợp lệ hoặc đã bị thu hồi.'
+      );
+    }
+
+    let accepted = 0;
+    let ignoredStale = 0;
+    let sourceSwitched = false;
+    let alertsCreated = 0;
+
+    if (normalized.snapshots.length > 0) {
+      const dates = new Array(normalized.snapshots.length);
+      const packages = new Array(normalized.snapshots.length);
+      const appNames = new Array(normalized.snapshots.length);
+      const fgSeconds = new Array(normalized.snapshots.length);
+      const launchCounts = new Array(normalized.snapshots.length);
+
+      for (let i = 0; i < normalized.snapshots.length; i += 1) {
+        const s = normalized.snapshots[i];
+        dates[i] = s.date;
+        packages[i] = s.package_name;
+        appNames[i] = s.app_name;
+        fgSeconds[i] = s.foreground_seconds;
+        launchCounts[i] = s.launch_count;
+      }
+
+      const upsertRes = await client.query(
+        `INSERT INTO app_usage_daily (
+           child_id, device_id, date, package_name, app_name,
+           foreground_seconds, launch_count, source, reported_at, updated_at
+         )
+         SELECT $1::bigint,
+                $2::bigint,
+                s.date,
+                s.package_name,
+                s.app_name,
+                s.foreground_seconds,
+                s.launch_count,
+                'agent',
+                $3::timestamptz,
+                now()
+         FROM unnest(
+           $4::date[], $5::text[], $6::text[], $7::bigint[], $8::int[]
+         ) AS s(date, package_name, app_name, foreground_seconds, launch_count)
+         ON CONFLICT (child_id, device_id, date, package_name, source)
+         DO UPDATE SET
+           app_name = EXCLUDED.app_name,
+           foreground_seconds = GREATEST(app_usage_daily.foreground_seconds, EXCLUDED.foreground_seconds),
+           launch_count = GREATEST(app_usage_daily.launch_count, EXCLUDED.launch_count),
+           reported_at = EXCLUDED.reported_at,
+           updated_at = now()
+         WHERE EXCLUDED.reported_at >= app_usage_daily.reported_at
+         RETURNING date::text AS date`,
+        [
+          activeRow.child_id,
+          activeRow.device_id,
+          normalized.reportedAtIso,
+          dates,
+          packages,
+          appNames,
+          fgSeconds,
+          launchCounts,
+        ]
+      );
+
+      accepted = upsertRes.rows.length;
+      ignoredStale = normalized.snapshots.length - accepted;
+
+      if (accepted > 0) {
+        const switchRes = await client.query(
+          `UPDATE children
+           SET primary_source = 'agent',
+               updated_at = now()
+           WHERE id = $1
+             AND primary_source = 'mock'
+             AND primary_source_locked = false
+           RETURNING id`,
+          [activeRow.child_id]
+        );
+        sourceSwitched = switchRes.rowCount > 0;
+
+        const evaluableDates = [
+          ...new Set(
+            upsertRes.rows.map((r) => r.date).filter((d) => d <= normalized.childToday)
+          ),
+        ].sort();
+
+        if (evaluableDates.length > 0) {
+          const rulesRes = await client.query(
+            `SELECT id, child_id, type, target_package, config, enabled
+             FROM rules
+             WHERE child_id = $1
+               AND enabled = true
+               AND type IN ('daily_limit', 'app_limit', 'app_block')
+             ORDER BY id ASC`,
+            [activeRow.child_id]
+          );
+
+          if (rulesRes.rows.length > 0) {
+            const usageRes = await client.query(
+              `SELECT date::text AS date, device_id, package_name, app_name, foreground_seconds
+               FROM app_usage_daily
+               WHERE child_id = $1 AND source = 'agent' AND date = ANY($2::date[])
+               ORDER BY date ASC, foreground_seconds DESC, device_id ASC, id ASC`,
+              [activeRow.child_id, evaluableDates]
+            );
+
+            const rowsByDate = new Map();
+            for (const row of usageRes.rows) {
+              let list = rowsByDate.get(row.date);
+              if (!list) {
+                list = [];
+                rowsByDate.set(row.date, list);
+              }
+              list.push(row);
+            }
+
+            const childContext = {
+              id: activeRow.child_id,
+              parent_id: activeRow.parent_id,
+              display_name: activeRow.display_name,
+              status: activeRow.status,
+            };
+
+            const candidates = [];
+            for (const date of evaluableDates) {
+              candidates.push(
+                ...evaluateRulesForDate({
+                  child: childContext,
+                  rules: rulesRes.rows,
+                  usageRows: rowsByDate.get(date) || [],
+                  date,
+                })
+              );
+            }
+
+            const inserted = await insertAlertsBatch(client, candidates);
+            alertsCreated = inserted.length;
+          }
+        }
+      }
+    }
+
+    return {
+      accepted,
+      ignored_stale: ignoredStale,
+      source_switched: sourceSwitched,
+      alerts_created: alertsCreated,
+      device_id: String(activeRow.device_id),
+      child_id: String(activeRow.child_id),
+    };
+  });
 }

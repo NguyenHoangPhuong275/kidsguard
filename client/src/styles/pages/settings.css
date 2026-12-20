@@ -142,7 +142,9 @@
 
 .kds-settings__card-action {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-start;
+  gap: var(--kds-space-2);
 }
 
 .kds-settings__card-footer {

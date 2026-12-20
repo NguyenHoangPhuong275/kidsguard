@@ -5,6 +5,11 @@ async function runSequentialDeletes(executor, { shouldPruneUsage, retentionUsage
      WHERE expires_at <= now()
         OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '7 days')`
   );
+  const pairingCodeRes = await executor.query(
+    `DELETE FROM device_pairing_codes
+     WHERE expires_at <= now() - interval '1 day'
+        OR (used_at IS NOT NULL AND used_at < now() - interval '1 day')`
+  );
   const usageRes = shouldPruneUsage
     ? await executor.query(
         'DELETE FROM app_usage_daily WHERE date < (CURRENT_DATE - $1::int)',
@@ -15,6 +20,7 @@ async function runSequentialDeletes(executor, { shouldPruneUsage, retentionUsage
   return {
     deletedOauthFlows: oauthRes.rowCount ?? 0,
     deletedSessions: sessionRes.rowCount ?? 0,
+    deletedPairingCodes: pairingCodeRes.rowCount ?? 0,
     deletedUsageRows: usageRes?.rowCount ?? 0,
   };
 }
@@ -58,6 +64,7 @@ export function startCleanupScheduler(
         if (
           stats.deletedOauthFlows > 0 ||
           stats.deletedSessions > 0 ||
+          stats.deletedPairingCodes > 0 ||
           stats.deletedUsageRows > 0
         ) {
           logger.info({ stats }, 'Cleanup job completed');

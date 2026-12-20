@@ -297,7 +297,7 @@ function ChildDetailContent({ childId }) {
           )}
         </Card>
 
-        <ChildRulesAndDevices child={child} />
+        <ChildRulesAndDevices child={child} onDeviceMutated={reloadChild} />
       </div>
     </div>
   );

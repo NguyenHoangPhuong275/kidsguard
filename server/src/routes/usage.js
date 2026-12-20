@@ -1,8 +1,15 @@
 import { idParamSchema } from '../schemas/common.js';
-import { childAppsQuerySchema, childUsageQuerySchema } from '../schemas/usage.js';
-import { getChildAppsByDate, getChildUsage } from '../services/usage.js';
+import {
+  childAppsQuerySchema,
+  childUsageQuerySchema,
+  ingestUsageBodySchema,
+} from '../schemas/usage.js';
+import { createAgentAuthGuard } from '../services/devices.js';
+import { getChildAppsByDate, getChildUsage, ingestAgentUsage } from '../services/usage.js';
 
-export function registerUsageRoutes(app, { db, guards }) {
+export function registerUsageRoutes(app, { db, guards, agentAuthGuard }) {
+  const requireAgentAuth = agentAuthGuard || createAgentAuthGuard({ db });
+
   app.get(
     '/api/children/:id/usage',
     {
@@ -39,5 +46,18 @@ export function registerUsageRoutes(app, { db, guards }) {
     }
   );
 
-  // [Phase 2] POST /api/usage (Android agent push ingestion) is intentionally not enabled in MVP.
+  app.post(
+    '/api/usage',
+    {
+      onRequest: requireAgentAuth,
+      config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+      schema: { body: ingestUsageBodySchema },
+    },
+    async (request) => {
+      return ingestAgentUsage(db, {
+        agentDevice: request.agentDevice,
+        input: request.body,
+      });
+    }
+  );
 }

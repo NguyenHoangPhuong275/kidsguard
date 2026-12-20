@@ -2,18 +2,18 @@
 
 ## Project Overview
 
-KidsGuard is a same-origin parental monitoring dashboard (Phase 1 MVP) for viewing children's device and app usage with strict separation between real child profiles (`is_demo = false`) and demo profiles (`is_demo = true`).
+KidsGuard is a same-origin parental monitoring dashboard (Phase 1 MVP + Phase 2 real Android device pairing & usage ingestion) for viewing children's device and app usage with strict separation between real child profiles (`is_demo = false`) and demo profiles (`is_demo = true`).
 
 - **Frontend (`client/`):** React 19 + Vite 6, plain JavaScript/JSX (no TypeScript), React Router 7, plain CSS (`kds-` BEM, v6 **Luminous Bento & Frosted Tactile Light** theme), custom SVG charts (`RadialQuotaRing`, `UsageChart`, `DailyHeatmap`, `AppRanking`, `QuotaBullet`), self-hosted WOFF2 fonts (`Be Vietnam Pro` + `JetBrains Mono Variable`).
-- **Backend (`server/`):** Node.js 22+ ESM + Fastify 5, JSON Schema validation, `@fastify/helmet`, `@fastify/rate-limit`, `@fastify/cookie`, `pg`.
-- **Database (`database/`):** PostgreSQL 16/17 pure SQL migration (`database/migrations/001_init.sql`) executed under `pg_advisory_lock`.
+- **Backend (`server/`):** Node.js 22+ ESM + Fastify 5, JSON Schema validation, `@fastify/helmet`, `@fastify/rate-limit`, `@fastify/cookie`, `pg`, plus zero-dependency Android ADB Bridge CLI (`server/src/scripts/adb-bridge.js`, `npm run adb:sync`).
+- **Database (`database/`):** PostgreSQL 16/17 pure SQL migrations (`001_init.sql` + `002_device_pairing.sql`) executed under `pg_advisory_lock`.
 - **Tests (`tests/`):** `node:test` (`tests/server/*.test.js`, auto-booted embedded PostgreSQL 16) + `vitest` (`tests/client/*.test.{js,jsx}`).
 - **Knowledge Vault (`brain/`):** Persistent Obsidian vault documenting durable engineering principles, codebase gotchas, audits, and backlog.
 
 ## Agent Workflow & Persistent Memory (`brain/`)
 
 - **Before changing code:** Read `brain/index.md` and the relevant notes under `brain/principles/` and `brain/codebase/`.
-- **Frozen specification:** Do not edit `MVP.md` or expand beyond Phase 1 MVP scope. Preserve Phase 2 placeholder files (`server/src/routes/devices.js`, `server/src/services/devices.js`, `server/src/jobs/offline-check.js`).
+- **Frozen MVP baseline & Phase 2 scope:** Do not edit `MVP.md`. Preserve Phase 1 MVP invariants and real/demo separation (`is_demo = false` vs `true`) across the live Phase 2 modules (`server/src/routes/devices.js`, `server/src/services/devices.js`, `server/src/jobs/offline-check.js`, `server/src/scripts/adb-bridge.js`).
 - **After non-trivial work or bug fixes:** Persist durable lessons into `brain/` (one topic per lowercase hyphenated file, `< 50` lines, `# Title` with no YAML frontmatter, bullets over prose) and update `brain/index.md` + category index (`brain/principles.md`, `brain/delegation.md`, `brain/plans/index.md`).
 
 ## Setup & Development Commands
@@ -25,7 +25,7 @@ No root `package.json` exists; run commands inside `server/` or `client/`. On Wi
 Set-Location server; npm install
 Set-Location ..\client; npm install
 
-# Zero-Docker full local stack (Embedded PostgreSQL 16 + migrations + OIDC emulator + API :3000 + Vite :5173)
+# Zero-Docker full local stack (Embedded PostgreSQL 16 + migrations 001 & 002 + OIDC emulator + API :3000 + Vite :5173)
 Set-Location ..\server; npm run dev:stack
 
 # Split terminals (optional)
@@ -34,9 +34,15 @@ Set-Location client; npm run dev
 
 # Existing PostgreSQL workflow
 Set-Location server; npm run migrate; npm run dev
+
+# Android ADB Bridge real-device sync (after generating a pairing code in Settings or ChildDetail)
+Set-Location server; npm run adb:sync -- --dry-run --days 7
+Set-Location server; npm run adb:sync -- --pair-code XXXX-XXXX
+Set-Location server; npm run adb:sync -- --watch 300
 ```
 
 - Local embedded Postgres persists in `.local-pgdata/` (gitignored). Delete `.local-pgdata/` to reset local state.
+- `adb-bridge.js` saves the paired `agent_token` to `.local-agent-token.json` at repo root (mode `0600`, gitignored).
 - `dev-local.js` fails fast when `NODE_ENV=production`.
 
 ## Testing & Verification Commands
@@ -45,19 +51,19 @@ Set-Location server; npm run migrate; npm run dev
 # Backend recursive syntax check (all server/src/**/*.js)
 Set-Location server; npm run check
 
-# Backend unit, Fastify HTTP, and real PostgreSQL 16 integration suite (38 tests, 10 suites)
+# Backend unit, ADB bridge, Fastify HTTP, and real PostgreSQL 16 integration suite (59 tests, 19 suites)
 # Uses embedded-postgres automatically when TEST_DATABASE_URL is unset
 Set-Location server; npm test
 
-# Frontend unit, hook, overlay, chart, and page tests (63 tests, 5 files)
+# Frontend unit, hook, overlay, pairing dialog, chart, and page tests (70 tests, 6 files)
 Set-Location client; npm test
 
-# Frontend production build (verifies 140 modules, lazy chunks, vendor splits, CSS, PWA assets, and 7 WOFF2 fonts)
+# Frontend production build (verifies 142 modules, lazy chunks incl. PairDeviceDialog, vendor splits, CSS, PWA assets, and 7 WOFF2 fonts)
 Set-Location client; npm run build
 ```
 
 - Run a focused client test: `Set-Location client; npx vitest run ../tests/client/pages.test.jsx`
-- Run a focused server file: `Set-Location server; node --test ../tests/server/unit.test.js`
+- Run a focused server file: `Set-Location server; node --test ../tests/server/adb-bridge.test.js`
 
 ## Frontend Code Style, UI & Interaction Rules
 
@@ -81,17 +87,17 @@ Set-Location client; npm run build
   - Use `useAsyncData` (`loading` vs `refreshing` + request-seq guard + `useLayoutEffect` ref sync), pure-CSS `client/src/components/ui/Skeleton.jsx` (`PageSkeleton`, `TableSkeleton`) replacing initial loading banners, `ChildDetail` `isAppsPending` gate (zero false-empty / `0 phút` flash), filter-change-guarded concurrent-safe optimistic mutations (`Rules`, `Alerts` with inline tail-page clamp, scroll-top on pagination, error `'danger'` toasts, and `handleReadAll` disabled while `busyAlertIds.size > 0`), `useEffect`-based `demoCleared` reset (`Settings`), StrictMode-safe portaled `<Toast>` (`ToastProvider`/`useToast()`, `3200ms` default / `5000ms` `'danger'`, hover/focus pause-resume, no outer `aria-live`), `App.jsx` bootstrap guards (`childrenLoadedRef`/`unreadLoadedRef`, `/login` excluded from `includeUnread`), `ChildDetail` normalized `sourceOverride` Today KPI isolation, balanced `50/50` `Overview` Bento on `768–1040px` + full-width stack on `<= 640px` / `<= 500px` height + `>= 1600px` ultrawide (`1360px` content, `252px` rail), `Children` Bento card break at `<= 1120px`, and `preloadRoute` on hover/focus/touch. Never pass `height="auto"` on `<svg>`.
 - **Docked Frosted-Glass App Shell, cohesive panels & parent-facing Vietnamese copy (`brain/principles/domain-semantics-and-copy.md`):**
   - Desktop (`> 1040px`): Full-height sticky `236px` (`252px` at `>= 1600px`) docked frosted Left App Rail (`Sidebar.jsx`, `56px` brand header aligned flush with topbar, 5 nav tabs + GPU vertical sliding pill + static `#e11d48` unread count + up to 5 Quick Child Profiles; bottom parent card hidden on desktop to avoid duplicating `<AccountMenu>`) paired with full-width docked sticky `56px` (`48px` on `<= 500px` landscape) Frosted Topbar (`Header.jsx`, route title / `<nav aria-label="Đường dẫn">` breadcrumb with `aria-current="page"` visible down to `641px` tablets + `.kds-num` family date pill with cached `Intl.DateTimeFormat` and midnight/`visibilitychange` refresh + `<ChildSwitcher>` + Alerts bell + portaled `<AccountMenu>` up to `184px`). Sync `document.title`, scroll-top, and sr-only route announcer in `AppLayout` (`ChildDetail`/`Login` set page titles).
-  - Consolidated Bento surfaces: Keep pages decomposed into focused modules (`client/src/components/{overview,children,rules}/`), using `16px` grid rhythm, unified segmented KPI strips (`Overview`, `Children`), docked cohort headers inside table cards, unified `ChildDetail` Command Card + stacked Rules/Devices side column, and unified `Rules` workspace card; use `flex: 1 0 auto` on stacked cohort panels so mobile rows never clip. Default `CohortHeroCard` `unreadAlertsCount = null` (never `0`) so real unread alerts sum accurately when `hasReal && hasDemo`. Keep `Login` showcase tagline `<p>` (so `<h1>` is first) and `ChildMonitorPanel` label `<h2>`.
+  - Consolidated Bento surfaces & Android pairing UI: Keep pages decomposed into focused modules (`client/src/components/{overview,children,rules}/`), using `16px` grid rhythm, unified segmented KPI strips (`Overview`, `Children`), docked cohort headers inside table cards, unified `ChildDetail` Command Card + stacked Rules/Devices side column, and unified `Rules` workspace card; use `flex: 1 0 auto` on stacked cohort panels so mobile rows never clip. Android pairing is live via portaled bottom-sheet `<PairDeviceDialog>` (`MM:SS` countdown, 1-click copy + toast, regenerate, `@media (forced-colors: active)`), the `Settings` **Ghép nối thiết bị Android** card (`Sẵn sàng`, `<SelectMenu id="kds-pair-child">` for active real children), and `ChildDetail`/`ChildRulesAndDevices` (`Ghép thiết bị`, `os_version`, `Đang sạc · X%`/`Pin X%`, `Đang hoạt động`/`Đã thu hồi`, `Thu hồi` `<ConfirmDialog>`). Default `CohortHeroCard` `unreadAlertsCount = null` (never `0`) so real unread alerts sum accurately when `hasReal && hasDemo`. Keep `Login` showcase tagline `<p>` (so `<h1>` is first) and `ChildMonitorPanel` label `<h2>`.
   - Mobile (`<= 1040px`) & Portrait `BottomNav`: `56px` Frosted Topbar + slide-over glass drawer (`role="dialog" aria-modal="true"` when open, JSX `inert` when closed, `useFocusTrapAndScrollLock`, focus `<aside tabIndex={-1}>`, mount-only `matchMedia('(min-width: 1041px)')` + route auto-close, `onCloseMobile()` before `onLogout()`), plus `client/src/components/layout/BottomNav.jsx` conditionally mounted strictly on `(max-width: 640px) and (min-height: 501px)` (`aria-label="Thanh điều hướng nhanh"`, static `#e11d48` badge, `preloadRoute`).
   - Centralize domain helpers in `client/src/utils/format.js`: `formatDataSource` (`Dữ liệu mẫu`/`Thiết bị trẻ`), `formatChildStatus` (`Đang theo dõi`/`Tạm dừng`/`Đã lưu trữ`), `formatDevicePlatform` (`Android`/`iOS`/`Dữ liệu mẫu`), `WARN_RATIO_THRESHOLD = 0.85` + rounding-invariant `computeQuotaMetrics` (never derive `warn` from rounded `%` or override explicit `warn={false}` in `RadialQuotaRing`), `getAlertSeverityTone` (`'critical' -> 'danger'`, `'warning' -> 'warn'`, else `'accent'`), `partitionChildrenByDemo`, and `getAppLimitStatus`.
-  - Keep copy scannable, deduplicated, and honest about alert-only rules; ban developer AND roadmap jargon (`Phase 1`, `Phase 2`, `Top app`, `foreground`, `Calendar grid`, `audit log`, `redact`, `target_package`, `backend`, `usage`, `MVP`, `dashboard`, `OAuth`, `base32`, `POST /api/usage`, `is_demo`) from parent-facing JSX.
+  - Keep copy scannable, deduplicated, and honest about alert-only rules; ban developer AND roadmap jargon (`Phase 1`, `Phase 2`, `Top app`, `foreground`, `Calendar grid`, `audit log`, `redact`, `target_package`, `backend`, `usage`, `MVP`, `dashboard`, `OAuth`, `base32`, `Bearer`, `POST /api/usage`, `is_demo`) from parent-facing JSX.
 
 ## Backend Security, SQL & Schema Rules
 
-- **Schema invariants (`database/migrations/001_init.sql`):** `BIGINT` identity IDs, `TEXT`, `TIMESTAMPTZ`, composite FKs, PG15+ column-level `ON DELETE SET NULL`, partial unique indexes, `app_usage_daily_date_idx`, covering `alerts_parent_read_created_idx ... INCLUDE (child_id)`, and partial `audit_logs_child_created_idx ... WHERE child_id IS NOT NULL` (verified by `tests/server/unit.test.js`; unused `rules_child_type_idx`/`alerts_child_created_idx` removed).
+- **Schema invariants (`database/migrations/001_init.sql`, `002_device_pairing.sql`):** `BIGINT` identity IDs, `TEXT`, `TIMESTAMPTZ`, composite FKs (including `device_pairing_codes (child_id, parent_id) -> children (id, parent_id) ON DELETE CASCADE`), PG15+ column-level `ON DELETE SET NULL`, partial unique indexes, `app_usage_daily_date_idx`, covering `alerts_parent_read_created_idx ... INCLUDE (child_id)`, partial `audit_logs_child_created_idx ... WHERE child_id IS NOT NULL`, and `device_pairing_codes_{expires,child_created}_idx` (verified by `tests/server/unit.test.js`; unused `rules_child_type_idx`/`alerts_child_created_idx` removed).
 - **Transactions & pooling (`server/src/db.js`, `scripts/migrate.js`):** Attach a temporary `client.on('error', ...)` listener after `pool.connect()` (removed in `finally`) because `pool.on('error')` only catches idle clients; set `destroyClient = true` and call `client.release(destroyClient)` if client `'error'` fires, `BEGIN` fails, or `ROLLBACK` throws. Keep pool timeouts (`statement_timeout`, `query_timeout`, passing `0` overrides in `migrate.js`/`dev-local.js`), TCP `keepAlive`, and startup pool leak guards in `server/src/index.js`.
-- **SQL performance & concurrency:** Lock `parents` with `FOR NO KEY UPDATE` (not `FOR UPDATE`) in `services/auth.js` and `services/demo-seed.js` so concurrent child `DELETE` cascades never deadlock (`40P01`). Batch alert writes with `unnest(...)`, wrap paired-tuple `unnest` in `SELECT DISTINCT` (`fetchUsageForChildDates`), use single-CTE scans in `services/usage.js`, use single-CTE `queryPaginatedList` (`alerts.js`, `audit.js`), fold `overview.js` Wave 1 and `children.js` `getChildDetail` `3 -> 1` query + `LEFT JOIN` active `daily_limit` rules, guard session `last_seen_at` updates with a timestamp recheck, and run sequential 1-connection deletes in `jobs/cleanup.js`.
-- **Auth, validation & privacy:** Register `guards.requireAuth` and `guards.requireAuthenticatedMutation` in Fastify `onRequest` (never `preHandler`) on all 21 protected routes so auth/CSRF execute before JSON body parsing and AJV validation; enforce `coerceTypes: false` on JSON bodies (`true` for querystring/params) via custom `buildValidator` in `server/src/index.js`; map PG `22021` (NUL byte) -> `400 VALIDATION_ERROR` (`lib/errors.js`) and reject `\0` in validators (`lib/validation.js`); reject empty compiled RSA JWKS before mutating cache/cooldown (`auth/google.js`); validate ID-token `exp`/`iat`/`nbf`, `timingSafeEqualStrings` `nonce`, and `isValidHttpUrl` (`<= 500`) `picture`; use LRU `dateFormatterCache` rejecting raw offsets (`lib/timezone.js`); hash `HttpOnly` session cookies (`SameSite=Lax`), enforce constant-time HMAC CSRF, `bodyLimit: 64 KiB`, Pino header redaction, PII + `ArrayBuffer`/camelCase audit redaction before child deletion, and `RETENTION_USAGE_DAYS` pruning in `jobs/cleanup.js`.
+- **SQL performance, concurrency & real usage ingestion:** Lock `parents` with `FOR NO KEY UPDATE` (not `FOR UPDATE`) in `services/auth.js` and `services/demo-seed.js` so concurrent child `DELETE` cascades never deadlock (`40P01`), and lock `device_pairing_codes` + `children` via `FOR UPDATE OF p FOR SHARE OF c` in `pairDevice`. Batch alert writes with `unnest(...)`, wrap paired-tuple `unnest` in `SELECT DISTINCT` (`fetchUsageForChildDates`), use single-CTE scans in `services/usage.js`, use single-CTE `queryPaginatedList` (`alerts.js`, `audit.js`), fold `overview.js` Wave 1 and `children.js` `getChildDetail` `3 -> 1` query + `LEFT JOIN` active `daily_limit` rules, guard session `last_seen_at` updates with a timestamp recheck, and run sequential 1-connection deletes in `jobs/cleanup.js` (including expired/used `device_pairing_codes` `> 1 day`). In `POST /api/usage` (`60/min`), validate `\0`, `reported_at` within `[now - 30d, now + 5m]` (`400 INVALID_REPORTED_AT`), and date within `[2000-01-01, childToday + 1]`; MAX-dedupe `(date, package_name)` in-batch, update device heartbeat (`COALESCE`), run batched `unnest` upsert with `WHERE EXCLUDED.reported_at >= app_usage_daily.reported_at` and monotonic `GREATEST(...)`, auto-switch `primary_source` `mock -> agent` once when `!primary_source_locked`, and evaluate rules for affected dates `<= childToday` under `source = 'agent'`. Run `runOfflineDeviceCheck` / overlap-guarded `startOfflineCheckScheduler` (`30m` interval, `24h` threshold, `device_offline:${deviceId}:${date}` deduped alerts) and stop both schedulers in `onClose` and startup `catch`.
+- **Auth, device pairing, validation & privacy:** Register `guards.requireAuth`, `guards.requireAuthenticatedMutation`, and `createAgentAuthGuard` (`Authorization: Bearer <token>` SHA-256 -> `401 INVALID_AGENT_TOKEN`) in Fastify `onRequest` (never `preHandler`) on all `25` protected routes (`24` parent + `1` agent `POST /api/usage`) so auth/CSRF execute before JSON body parsing and AJV validation. `POST /api/children/:id/pairing-code` blocks demo (`400 DEMO_CHILD_PAIRING_FORBIDDEN`) and archived (`400 ARCHIVED_CHILD_FORBIDDEN`) profiles, expires prior unused codes, and stores SHA-256 hashes (`10m` TTL, no raw code/hash in audit); `POST /api/devices/pair` (`15/min`) issues a 256-bit `agent_token` once (SHA-256 stored, never audited); `DELETE /api/devices/:id` revokes idempotently clearing `agent_token_hash`. Enforce `coerceTypes: false` on JSON bodies (`true` for querystring/params) via custom `buildValidator` in `server/src/index.js`; map PG `22021` (NUL byte) -> `400 VALIDATION_ERROR` (`lib/errors.js`) and reject `\0` in validators (`lib/validation.js`); reject empty compiled RSA JWKS before mutating cache/cooldown (`auth/google.js`); validate ID-token `exp`/`iat`/`nbf`, `timingSafeEqualStrings` `nonce`, and `isValidHttpUrl` (`<= 500`) `picture`; use LRU `dateFormatterCache` rejecting raw offsets (`lib/timezone.js`); hash `HttpOnly` session cookies (`SameSite=Lax`), enforce constant-time HMAC CSRF, `bodyLimit: 64 KiB`, Pino header redaction (including `req.headers.authorization`), PII + `ArrayBuffer`/camelCase audit redaction before child deletion, `RETENTION_USAGE_DAYS` pruning in `jobs/cleanup.js`, and `execFile` argument arrays (zero shell interpolation) + `0600` token storage in `server/src/scripts/adb-bridge.js`.
 - **Production fail-fast (`server/src/config.js`):** Reject `DEMO_MODE=true`, `TRUST_PROXY=true`/wildcard CIDRs (`0.0.0.0/0`, `::/0`, `::ffff:0:0/96`)/numeric hop counts, non-HTTPS public `APP_ORIGIN` (allowing `'[::1]'`), cross-origin `GOOGLE_REDIRECT_URI`, or short `CSRF_SECRET` in production.
 
 ## Build, Docker & Deployment
@@ -104,5 +110,5 @@ Set-Location client; npm run build
 ## Commit & PR Guidelines
 
 - Follow Conventional Commits (`type(scope): Subject` in imperative present tense, capitalized, `<= 70` chars, no trailing period, with body explaining what and why).
-- Never commit `.env`, `.env.*` (except `.env.example`), `node_modules/`, `client/dist/`, or `.local-pgdata/`.
+- Never commit `.env`, `.env.*` (except `.env.example`), `node_modules/`, `client/dist/`, `.local-pgdata/`, or `.local-agent-token.json`.
 - Before committing, verify `server`: `npm run check` + `npm test`, and `client`: `npm test` + `npm run build`.

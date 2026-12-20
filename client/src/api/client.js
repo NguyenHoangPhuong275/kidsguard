@@ -44,6 +44,15 @@ const API_FIELD_LABELS = {
   'config.days_of_week': 'Ngày áp dụng',
   'config.days': 'Ngày áp dụng',
   child_id: 'Hồ sơ trẻ',
+  code: 'Mã ghép nối',
+  device_name: 'Tên thiết bị',
+  platform: 'Nền tảng thiết bị',
+  os_version: 'Phiên bản hệ điều hành',
+  agent_version: 'Phiên bản ứng dụng đồng bộ',
+  reported_at: 'Thời điểm ghi nhận',
+  battery_level: 'Mức pin',
+  is_charging: 'Trạng thái sạc',
+  snapshots: 'Dữ liệu sử dụng',
 };
 
 function mapApiFieldLabel(field) {
@@ -215,6 +224,17 @@ export const api = {
   updateChild: (id, data) =>
     apiRequest(`/api/children/${encodeId(id)}`, { method: 'PATCH', body: data }),
   deleteChild: (id) => apiRequest(`/api/children/${encodeId(id)}`, { method: 'DELETE' }),
+
+  createPairingCode: (childId, { signal } = {}) =>
+    apiRequest(`/api/children/${encodeId(childId)}/pairing-code`, {
+      method: 'POST',
+      body: {},
+      signal,
+    }),
+  getChildDevices: (childId, { signal } = {}) =>
+    apiRequest(`/api/children/${encodeId(childId)}/devices`, { signal }),
+  revokeDevice: (deviceId) =>
+    apiRequest(`/api/devices/${encodeId(deviceId)}`, { method: 'DELETE' }),
 
   getChildUsage: (id, { days, from, to, source, signal } = {}) =>
     apiRequest(`/api/children/${encodeId(id)}/usage${buildQuery({ days, from, to, source })}`, {

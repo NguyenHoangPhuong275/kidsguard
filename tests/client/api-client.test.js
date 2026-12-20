@@ -312,4 +312,70 @@ describe('api/client.js wrapper', () => {
     expect(formatted).not.toContain('limit_minutes');
     expect(formatted).not.toContain('child_id');
   });
+
+  it('calls device pairing & management endpoints with proper methods, CSRF headers, and pairing field labels', async () => {
+    setCsrfToken('csrf-pair-token');
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({
+          code: 'ABCD-2345',
+          child_id: '10',
+          expires_at: '2026-12-21T05:00:00.000Z',
+          ttl_seconds: 600,
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ devices: [] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ device: { id: '55', status: 'revoked' } }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const pairing = await api.createPairingCode('10');
+    expect(pairing.code).toBe('ABCD-2345');
+    const [pairUrl, pairInit] = fetchMock.mock.calls[0];
+    expect(pairUrl).toBe('/api/children/10/pairing-code');
+    expect(pairInit.method).toBe('POST');
+    expect(pairInit.body).toBe('{}');
+    expect(pairInit.headers['X-CSRF-Token']).toBe('csrf-pair-token');
+    expect(pairInit.headers['Content-Type']).toBe('application/json');
+
+    await api.getChildDevices('10');
+    const [listUrl, listInit] = fetchMock.mock.calls[1];
+    expect(listUrl).toBe('/api/children/10/devices');
+    expect(listInit.method).toBe('GET');
+    expect(listInit.headers['X-CSRF-Token']).toBeUndefined();
+
+    const revoked = await api.revokeDevice('55');
+    expect(revoked.device.status).toBe('revoked');
+    const [revokeUrl, revokeInit] = fetchMock.mock.calls[2];
+    expect(revokeUrl).toBe('/api/devices/55');
+    expect(revokeInit.method).toBe('DELETE');
+    expect(revokeInit.headers['X-CSRF-Token']).toBe('csrf-pair-token');
+
+    const formatted = formatApiError({
+      message: 'Dữ liệu không hợp lệ.',
+      details: [
+        { field: 'code', message: 'Mã không hợp lệ' },
+        { field: 'device_name', message: 'Thiếu tên thiết bị' },
+        { field: 'snapshots', message: 'Danh sách quá lớn' },
+      ],
+    });
+    expect(formatted).toContain('Mã ghép nối: Mã không hợp lệ');
+    expect(formatted).toContain('Tên thiết bị: Thiếu tên thiết bị');
+    expect(formatted).toContain('Dữ liệu sử dụng: Danh sách quá lớn');
+    expect(formatted).not.toContain('device_name');
+    expect(formatted).not.toContain('snapshots');
+  });
 });

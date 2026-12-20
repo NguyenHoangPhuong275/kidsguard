@@ -10,15 +10,18 @@ import { createAuthGuards } from './auth/session.js';
 import { loadConfig } from './config.js';
 import { createDbPool } from './db.js';
 import { startCleanupScheduler } from './jobs/cleanup.js';
+import { startOfflineCheckScheduler } from './jobs/offline-check.js';
 import { registerErrorHandler } from './lib/errors.js';
 import { registerAlertsRoutes } from './routes/alerts.js';
 import { registerAuditRoutes } from './routes/audit.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerChildrenRoutes } from './routes/children.js';
+import { registerDevicesRoutes } from './routes/devices.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerOverviewRoutes } from './routes/overview.js';
 import { registerRulesRoutes } from './routes/rules.js';
 import { registerUsageRoutes } from './routes/usage.js';
+import { createAgentAuthGuard } from './services/devices.js';
 
 const fastifyRequire = createRequire(import.meta.resolve('fastify'));
 const AjvCompiler = fastifyRequire('@fastify/ajv-compiler');
@@ -96,6 +99,7 @@ export async function buildApp({
     });
 
   let stopCleanup = async () => {};
+  let stopOfflineCheck = async () => {};
   try {
     // Prevent intermediate proxies or shared browsers from caching sensitive API/auth responses
     app.addHook('onSend', async (request, reply, payload) => {
@@ -109,12 +113,14 @@ export async function buildApp({
     registerErrorHandler(app, { isProduction: config.isProduction });
 
     const guards = createAuthGuards({ db: pool, config });
+    const agentAuthGuard = createAgentAuthGuard({ db: pool });
 
     registerHealthRoutes(app, { db: pool });
     registerAuthRoutes(app, { db: pool, config, googleOAuth, guards });
     registerOverviewRoutes(app, { db: pool, guards });
     registerChildrenRoutes(app, { db: pool, guards });
-    registerUsageRoutes(app, { db: pool, guards });
+    registerDevicesRoutes(app, { db: pool, guards });
+    registerUsageRoutes(app, { db: pool, guards, agentAuthGuard });
     registerRulesRoutes(app, { db: pool, guards });
     registerAlertsRoutes(app, { db: pool, guards });
     registerAuditRoutes(app, { db: pool, guards });
@@ -123,16 +129,17 @@ export async function buildApp({
       stopCleanup = startCleanupScheduler(pool, app.log, undefined, {
         retentionUsageDays: config.retentionUsageDays,
       });
+      stopOfflineCheck = startOfflineCheckScheduler(pool, app.log);
     }
 
     app.addHook('onClose', async () => {
-      await stopCleanup();
+      await Promise.allSettled([stopCleanup(), stopOfflineCheck()]);
       if (typeof pool.end === 'function') {
         await pool.end();
       }
     });
   } catch (err) {
-    await stopCleanup().catch(() => {});
+    await Promise.allSettled([stopCleanup(), stopOfflineCheck()]);
     if (ownsPool && typeof pool.end === 'function') {
       await pool.end().catch(() => {});
     }

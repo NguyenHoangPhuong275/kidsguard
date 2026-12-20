@@ -427,6 +427,20 @@
 }
 
 /* Devices Strip */
+.kds-detail__devices-card .kds-card__header {
+  flex-wrap: wrap;
+}
+
+.kds-detail__devices-card .kds-card__heading-row {
+  flex: 1 1 190px;
+}
+
+.kds-detail__empty-sub {
+  font-size: 12px;
+  color: var(--kds-ink-3);
+  max-width: 300px;
+}
+
 .kds-detail__device-list {
   list-style: none;
   margin: 0;
@@ -435,10 +449,8 @@
 
 .kds-detail__device-strip {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--kds-space-3) var(--kds-space-5);
+  flex-direction: column;
+  gap: 10px;
   padding: 14px 20px;
   border-bottom: 1px solid var(--kds-border-subtle);
   transition: background-color var(--kds-dur-fast) var(--kds-ease-out);
@@ -446,6 +458,14 @@
 
 .kds-detail__device-strip:last-child {
   border-bottom: none;
+}
+
+.kds-detail__device-strip--revoked {
+  background-color: var(--kds-subtle-band);
+}
+
+.kds-detail__device-strip--revoked .kds-detail__device-name {
+  color: var(--kds-ink-3);
 }
 
 .kds-detail__device-id {
@@ -473,15 +493,25 @@
   font-size: 14px;
   font-weight: 600;
   color: var(--kds-ink);
+  overflow-wrap: anywhere;
+}
+
+.kds-detail__device-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kds-space-2) var(--kds-space-3);
 }
 
 .kds-detail__device-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--kds-space-3);
+  gap: var(--kds-space-2) var(--kds-space-3);
   font-size: 12px;
   color: var(--kds-ink-2);
+  min-width: 0;
 }
 
 .kds-detail__device-seen {
@@ -498,6 +528,29 @@
   border: 1px solid var(--kds-safe-border);
   color: var(--kds-safe-ink);
   font-weight: 600;
+}
+
+.kds-detail__battery--charging {
+  background-color: var(--kds-accent-soft);
+  border-color: var(--kds-accent-border);
+  color: var(--kds-accent-text);
+}
+
+.kds-detail__battery--low {
+  background-color: var(--kds-warn-soft);
+  border-color: var(--kds-warn-border);
+  color: var(--kds-warn-ink);
+}
+
+.kds-detail__device-revoke-btn {
+  flex-shrink: 0;
+}
+
+.kds-detail__confirm-text {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--kds-ink-2);
+  overflow-wrap: anywhere;
 }
 
 @media (hover: hover) and (pointer: fine) {

@@ -400,4 +400,149 @@ describe('Fastify fast HTTP unit tests (no DB required)', () => {
     });
     assert.equal(loopbackV6.appOrigin, 'http://[::1]:8080');
   });
+
+  it('enforces Phase 2 agent auth in onRequest before JSON parsing/validation, strict pairing body types, and NUL-byte checks', async (t) => {
+    const rawSessionToken = 'phase2-session-token';
+    const rawAgentToken = 'phase2-agent-token-valid';
+    const agentTokenHash = sha256Hex(rawAgentToken);
+    const { csrf, db: sessionDb } = createAuthSessionDb(rawSessionToken);
+
+    const db = {
+      async query(sql, params) {
+        if (sql.includes('FROM sessions s')) return sessionDb.query(sql, params);
+        if (sql.includes('FROM devices d') && sql.includes('d.agent_token_hash = $1')) {
+          if (params?.[0] === agentTokenHash) {
+            return {
+              rows: [
+                {
+                  device_id: '42',
+                  child_id: '7',
+                  device_name: 'Galaxy S24',
+                  platform: 'android',
+                  os_version: 'Android 15',
+                  agent_version: 'adb-bridge/1.0',
+                  parent_id: '1',
+                  child_display_name: 'Bảo An',
+                  child_timezone: 'Asia/Ho_Chi_Minh',
+                  primary_source: 'mock',
+                  primary_source_locked: false,
+                  child_status: 'active',
+                  parent_timezone: 'Asia/Ho_Chi_Minh',
+                },
+              ],
+              rowCount: 1,
+            };
+          }
+          return { rows: [], rowCount: 0 };
+        }
+        return { rows: [], rowCount: 0 };
+      },
+      async end() {},
+    };
+
+    const app = await buildApp({ config: createTestConfig(), db, enableScheduler: false });
+    t.after(() => app.close());
+
+    // POST /api/usage without Bearer token AND malformed JSON -> 401 INVALID_AGENT_TOKEN (never 400!)
+    const noAuthBadJson = await app.inject({
+      method: 'POST',
+      url: '/api/usage',
+      headers: { 'content-type': 'application/json' },
+      payload: '{broken json',
+    });
+    assert.equal(noAuthBadJson.statusCode, 401);
+    assert.equal(noAuthBadJson.json().error.code, 'INVALID_AGENT_TOKEN');
+
+    // POST /api/usage with unknown Bearer token AND invalid schema body -> 401 INVALID_AGENT_TOKEN (never 400!)
+    const badTokenInvalidBody = await app.inject({
+      method: 'POST',
+      url: '/api/usage',
+      headers: {
+        authorization: 'Bearer wrong-agent-token',
+        'content-type': 'application/json',
+      },
+      payload: JSON.stringify({ unknown: true }),
+    });
+    assert.equal(badTokenInvalidBody.statusCode, 401);
+    assert.equal(badTokenInvalidBody.json().error.code, 'INVALID_AGENT_TOKEN');
+
+    // POST /api/usage with valid Bearer token rejects coerced string integer & future reported_at
+    const coercedUsage = await app.inject({
+      method: 'POST',
+      url: '/api/usage',
+      headers: { authorization: `Bearer ${rawAgentToken}` },
+      payload: {
+        reported_at: new Date().toISOString(),
+        battery_level: '84',
+        snapshots: [],
+      },
+    });
+    assert.equal(coercedUsage.statusCode, 400);
+    assert.equal(coercedUsage.json().error.code, 'VALIDATION_ERROR');
+
+    const futureUsage = await app.inject({
+      method: 'POST',
+      url: '/api/usage',
+      headers: { authorization: `Bearer ${rawAgentToken}` },
+      payload: {
+        reported_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        snapshots: [],
+      },
+    });
+    assert.equal(futureUsage.statusCode, 400);
+    assert.equal(futureUsage.json().error.code, 'INVALID_REPORTED_AT');
+
+    // POST /api/devices/pair enforces strict JSON types (coerceTypes: false), platform enum, NUL byte & code format
+    const numericCode = await app.inject({
+      method: 'POST',
+      url: '/api/devices/pair',
+      payload: { code: 12345678, device_name: 'Pixel 9' },
+    });
+    assert.equal(numericCode.statusCode, 400);
+    assert.equal(numericCode.json().error.code, 'VALIDATION_ERROR');
+
+    const mockPlatform = await app.inject({
+      method: 'POST',
+      url: '/api/devices/pair',
+      payload: { code: 'ABCD-2345', device_name: 'Pixel 9', platform: 'mock' },
+    });
+    assert.equal(mockPlatform.statusCode, 400);
+    assert.equal(mockPlatform.json().error.code, 'VALIDATION_ERROR');
+
+    const nulDeviceName = await app.inject({
+      method: 'POST',
+      url: '/api/devices/pair',
+      payload: { code: 'ABCD-2345', device_name: 'Pixel\u00009' },
+    });
+    assert.equal(nulDeviceName.statusCode, 400);
+    assert.equal(nulDeviceName.json().error.code, 'VALIDATION_ERROR');
+
+    const malformedCode = await app.inject({
+      method: 'POST',
+      url: '/api/devices/pair',
+      payload: { code: '0000-1111', device_name: 'Pixel 9' },
+    });
+    assert.equal(malformedCode.statusCode, 400);
+    assert.equal(malformedCode.json().error.code, 'INVALID_PAIRING_CODE');
+
+    // Pairing-code and device-revoke routes enforce auth + CSRF in onRequest before body parsing
+    const unauthPairCode = await app.inject({
+      method: 'POST',
+      url: '/api/children/1/pairing-code',
+      payload: { bad: true },
+    });
+    assert.equal(unauthPairCode.statusCode, 401);
+
+    const forgedRevoke = await app.inject({
+      method: 'DELETE',
+      url: '/api/devices/1',
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${rawSessionToken}`,
+        origin: 'https://attacker.example',
+        'x-csrf-token': csrf,
+      },
+    });
+    assert.equal(forgedRevoke.statusCode, 403);
+    assert.equal(forgedRevoke.json().error.code, 'FORBIDDEN_ORIGIN');
+  });
 });

@@ -13,6 +13,7 @@
     "dev:stack": "node src/scripts/dev-local.js --with-client",
     "migrate": "node src/scripts/migrate.js",
     "seed": "node src/scripts/seed.js",
+    "adb:sync": "node src/scripts/adb-bridge.js",
     "test": "node --test ../tests/server/*.test.js",
     "check": "node --input-type=module -e \"import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process'; for (const d of fs.readdirSync('src', { recursive: true, withFileTypes: true })) { if (d.isFile() && d.name.endsWith('.js')) execFileSync(process.execPath, ['--check', path.join(d.parentPath, d.name)], { stdio: 'inherit' }); }\""
   },

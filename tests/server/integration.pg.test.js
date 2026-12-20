@@ -13,7 +13,9 @@ import { loadConfig } from '../../server/src/config.js';
 import { createDbPool } from '../../server/src/db.js';
 import { buildApp } from '../../server/src/index.js';
 import { runCleanup } from '../../server/src/jobs/cleanup.js';
+import { runOfflineDeviceCheck } from '../../server/src/jobs/offline-check.js';
 import { sha256Hex } from '../../server/src/lib/crypto.js';
+import { formatDateInTimeZone, shiftDateString } from '../../server/src/lib/timezone.js';
 import { runMigrations } from '../../server/src/scripts/migrate.js';
 import { deleteChild } from '../../server/src/services/children.js';
 import {
@@ -68,7 +70,7 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
     ]);
 
     const combined = `${p1.stdout}\n${p2.stdout}`;
-    assert.match(combined, /Applied migrations: 001_init\.sql/);
+    assert.match(combined, /Applied migrations: 001_init\.sql, 002_device_pairing\.sql/);
     assert.match(combined, /All migrations already applied\./);
 
     // Verify in-process idempotency too
@@ -239,6 +241,29 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
         [pA]
       ),
       (err) => err.code === '23514'
+    );
+
+    // 9. Phase 2 device_pairing_codes composite FK (child_id, parent_id) + unique code_hash + cascade
+    await assert.rejects(
+      adminPool.query(
+        `INSERT INTO device_pairing_codes (parent_id, child_id, code_hash, expires_at)
+         VALUES ($1, $2, 'cross-parent-hash', now() + interval '10 minutes')`,
+        [pA, cB]
+      ),
+      (err) => err.code === '23503'
+    );
+    await adminPool.query(
+      `INSERT INTO device_pairing_codes (parent_id, child_id, code_hash, expires_at)
+       VALUES ($1, $2, 'dup-pairing-hash', now() + interval '10 minutes')`,
+      [pA, cA]
+    );
+    await assert.rejects(
+      adminPool.query(
+        `INSERT INTO device_pairing_codes (parent_id, child_id, code_hash, expires_at)
+         VALUES ($1, $2, 'dup-pairing-hash', now() + interval '10 minutes')`,
+        [pB, cB]
+      ),
+      (err) => err.code === '23505'
     );
   });
 
@@ -865,10 +890,11 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
       });
       assert.equal(hugeId.statusCode, 400);
 
-      const phase2 = await app.inject({ method: 'POST', url: '/api/usage', payload: {} });
-      assert.equal(phase2.statusCode, 404);
+      const unauthUsage = await app.inject({ method: 'POST', url: '/api/usage', payload: {} });
+      assert.equal(unauthUsage.statusCode, 401);
+      assert.equal(unauthUsage.json().error.code, 'INVALID_AGENT_TOKEN');
 
-      // --- 13. Cleanup job removes expired oauth_flows, expired + >7d revoked sessions (keeps fresh revoked), and >retentionUsageDays usage ---
+      // --- 13. Cleanup job removes expired oauth_flows, expired + >7d revoked sessions, >1d pairing codes, and >retentionUsageDays usage ---
       const cleanupChildId = (
         await adminPool.query(
           `INSERT INTO children (parent_id, display_name) VALUES ($1, 'Cleanup Child') RETURNING id`,
@@ -899,11 +925,29 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
                 ('revoked-fresh-sess-1', $1, now() + interval '3 days', now() - interval '1 hour')`,
         [parentA.id]
       );
+      await adminPool.query(
+        `INSERT INTO device_pairing_codes (parent_id, child_id, code_hash, expires_at, used_at)
+         VALUES ($1, $2, 'pc-old-expired', now() - interval '2 days', NULL),
+                ($1, $2, 'pc-old-used', now() + interval '10 minutes', now() - interval '2 days'),
+                ($1, $2, 'pc-fresh-expired', now() - interval '2 hours', NULL),
+                ($1, $2, 'pc-fresh-used', now() + interval '10 minutes', now() - interval '2 hours'),
+                ($1, $2, 'pc-active', now() + interval '10 minutes', NULL)`,
+        [parentA.id, cleanupChildId]
+      );
       const cleanupStats = await runCleanup(adminPool, { retentionUsageDays: 180 });
       // Deletes both expired-state-value (from step 2) and expired-clean-1; keeps active-clean-1
       assert.equal(cleanupStats.deletedOauthFlows, 2);
       assert.equal(cleanupStats.deletedSessions, 2);
+      assert.equal(cleanupStats.deletedPairingCodes, 2);
       assert.equal(cleanupStats.deletedUsageRows, 1);
+
+      const keptPairingCodes = (
+        await adminPool.query(
+          `SELECT code_hash FROM device_pairing_codes WHERE child_id = $1 ORDER BY code_hash ASC`,
+          [cleanupChildId]
+        )
+      ).rows.map((r) => r.code_hash);
+      assert.deepEqual(keptPairingCodes, ['pc-active', 'pc-fresh-expired', 'pc-fresh-used']);
 
       const keptOauth = (
         await adminPool.query(`SELECT state_hash FROM oauth_flows WHERE state_hash = 'active-clean-1'`)
@@ -983,6 +1027,697 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
         assert.notEqual(childRes.reason?.code, '40P01', 'Unexpected PostgreSQL 40P01 deadlock');
         assert.equal(childRes.reason?.code, 'CHILD_NOT_FOUND');
       }
+    }
+  });
+
+  it('runs full Phase 2 real device pairing, POST /api/usage ingestion, auto-switch, rules/alerts, revocation & offline check on PostgreSQL 16', async () => {
+    const config = loadConfig(
+      {
+        NODE_ENV: 'test',
+        PORT: '3000',
+        APP_ORIGIN,
+        TRUST_PROXY: 'loopback, uniquelocal',
+        DATABASE_URL: pgEnv.connectionString,
+        GOOGLE_CLIENT_ID: 'p2-cid',
+        GOOGLE_CLIENT_SECRET: 'p2-csec',
+        GOOGLE_REDIRECT_URI: `${APP_ORIGIN}/api/auth/google/callback`,
+        CSRF_SECRET: TEST_CSRF_SECRET,
+        DEMO_MODE: 'true',
+      },
+      { loadDotEnv: false }
+    );
+
+    let nextProfile = {
+      googleSub: 'p2-parent-a',
+      email: 'p2.a@example.com',
+      name: 'Phụ huynh Phase 2 A',
+      avatarUrl: null,
+    };
+
+    const fakeGoogle = {
+      buildAuthorizationUrl: ({ state }) => `https://accounts.google.com/o/oauth2/v2/auth?state=${state}`,
+      exchangeCodeForIdToken: async () => 'mock-id-token',
+      verifyIdToken: async () => nextProfile,
+    };
+
+    const app = await buildApp({
+      config,
+      db: createDbPool(pgEnv.connectionString),
+      googleOAuth: fakeGoogle,
+      enableScheduler: false,
+    });
+
+    async function signIn(profile) {
+      nextProfile = profile;
+      const start = await app.inject({ method: 'GET', url: '/api/auth/google' });
+      const state = new URL(start.headers.location).searchParams.get('state');
+      const oauthCookie = extractCookiePair(start.headers['set-cookie'], OAUTH_STATE_COOKIE_NAME);
+      const cb = await app.inject({
+        method: 'GET',
+        url: `/api/auth/google/callback?code=ok&state=${encodeURIComponent(state)}`,
+        headers: { cookie: oauthCookie },
+      });
+      const sessionCookie = extractCookiePair(cb.headers['set-cookie'], SESSION_COOKIE_NAME);
+      const me = await app.inject({
+        method: 'GET',
+        url: '/api/me',
+        headers: { cookie: sessionCookie },
+      });
+      return {
+        sessionCookie,
+        parent: me.json().parent,
+        csrf: me.json().csrf_token,
+      };
+    }
+
+    try {
+      const userA = await signIn({
+        googleSub: 'p2-parent-a',
+        email: 'p2.a@example.com',
+        name: 'Phụ huynh Phase 2 A',
+        avatarUrl: null,
+      });
+      const userB = await signIn({
+        googleSub: 'p2-parent-b',
+        email: 'p2.b@example.com',
+        name: 'Phụ huynh Phase 2 B',
+        avatarUrl: null,
+      });
+
+      const authHeadersA = {
+        cookie: userA.sessionCookie,
+        origin: APP_ORIGIN,
+        'x-csrf-token': userA.csrf,
+      };
+      const authHeadersB = {
+        cookie: userB.sessionCookie,
+        origin: APP_ORIGIN,
+        'x-csrf-token': userB.csrf,
+      };
+
+      // Fetch demo child of Parent A -> pairing code must be forbidden (400 DEMO_CHILD_PAIRING_FORBIDDEN)
+      const listA = await app.inject({ method: 'GET', url: '/api/children', headers: { cookie: userA.sessionCookie } });
+      const demoChild = listA.json().data.find((c) => c.is_demo === true);
+      assert.ok(demoChild);
+
+      const demoPairCodeRes = await app.inject({
+        method: 'POST',
+        url: `/api/children/${demoChild.id}/pairing-code`,
+        headers: authHeadersA,
+        payload: {},
+      });
+      assert.equal(demoPairCodeRes.statusCode, 400);
+      assert.equal(demoPairCodeRes.json().error.code, 'DEMO_CHILD_PAIRING_FORBIDDEN');
+
+      // Create real child (Bảo An) and archived real child
+      const createRealRes = await app.inject({
+        method: 'POST',
+        url: '/api/children',
+        headers: authHeadersA,
+        payload: { display_name: 'Bảo An', birth_year: 2015, primary_source: 'mock' },
+      });
+      assert.equal(createRealRes.statusCode, 201);
+      const realChild = createRealRes.json().data;
+
+      const createArchivedRes = await app.inject({
+        method: 'POST',
+        url: '/api/children',
+        headers: authHeadersA,
+        payload: { display_name: 'Hồ sơ cũ', status: 'archived' },
+      });
+      assert.equal(createArchivedRes.statusCode, 201);
+      const archivedChild = createArchivedRes.json().data;
+
+      const archivedPairCodeRes = await app.inject({
+        method: 'POST',
+        url: `/api/children/${archivedChild.id}/pairing-code`,
+        headers: authHeadersA,
+        payload: {},
+      });
+      assert.equal(archivedPairCodeRes.statusCode, 400);
+      assert.equal(archivedPairCodeRes.json().error.code, 'ARCHIVED_CHILD_FORBIDDEN');
+
+      // IDOR: Parent B cannot create pairing code or list devices of Parent A's child
+      const idorPairCode = await app.inject({
+        method: 'POST',
+        url: `/api/children/${realChild.id}/pairing-code`,
+        headers: authHeadersB,
+        payload: {},
+      });
+      assert.equal(idorPairCode.statusCode, 404);
+      const idorListDev = await app.inject({
+        method: 'GET',
+        url: `/api/children/${realChild.id}/devices`,
+        headers: { cookie: userB.sessionCookie },
+      });
+      assert.equal(idorListDev.statusCode, 404);
+
+      // Generate pairing code #1, then regenerate code #2 -> code #1 is immediately expired
+      const code1Res = await app.inject({
+        method: 'POST',
+        url: `/api/children/${realChild.id}/pairing-code`,
+        headers: authHeadersA,
+        payload: {},
+      });
+      assert.equal(code1Res.statusCode, 201);
+      const code1 = code1Res.json();
+      assert.match(code1.code, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/);
+      assert.equal(code1.child_id, realChild.id);
+      assert.equal(code1.ttl_seconds, 600);
+      assert.ok(Date.parse(code1.expires_at) > Date.now());
+
+      const code2Res = await app.inject({
+        method: 'POST',
+        url: `/api/children/${realChild.id}/pairing-code`,
+        headers: authHeadersA,
+      }); // bodyless POST also works
+      assert.equal(code2Res.statusCode, 201);
+      const code2 = code2Res.json();
+      assert.notEqual(code2.code, code1.code);
+
+      // Audit log for pairing_code_created must NEVER contain raw code or hash
+      const pairingAudits = (
+        await adminPool.query(
+          `SELECT action, after FROM audit_logs
+           WHERE parent_id = $1 AND child_id = $2 AND action = 'device.pairing_code_created'`,
+          [userA.parent.id, realChild.id]
+        )
+      ).rows;
+      assert.equal(pairingAudits.length, 2);
+      const serializedAudits = JSON.stringify(pairingAudits);
+      assert.equal(serializedAudits.includes(code1.code), false);
+      assert.equal(serializedAudits.includes(code2.code), false);
+      assert.equal(serializedAudits.includes(code2.code.replace('-', '')), false);
+
+      // Pairing with superseded code #1 fails with 400 PAIRING_CODE_EXPIRED
+      const expiredPairRes = await app.inject({
+        method: 'POST',
+        url: '/api/devices/pair',
+        payload: { code: code1.code, device_name: 'Old Attempt' },
+      });
+      assert.equal(expiredPairRes.statusCode, 400);
+      assert.equal(expiredPairRes.json().error.code, 'PAIRING_CODE_EXPIRED');
+
+      // Pair with code #2 (lowercase + spaces normalization) -> 201 + agent_token
+      const pairRes = await app.inject({
+        method: 'POST',
+        url: '/api/devices/pair',
+        payload: {
+          code: `  ${code2.code.toLowerCase().replace('-', ' ')}  `,
+          device_name: 'Galaxy S24 (Real)',
+          os_version: 'Android 15',
+          agent_version: 'adb-bridge/1.0',
+        },
+      });
+      assert.equal(pairRes.statusCode, 201);
+      const { device, agent_token: agentToken } = pairRes.json();
+      assert.equal(device.child_id, realChild.id);
+      assert.equal(device.name, 'Galaxy S24 (Real)');
+      assert.equal(device.platform, 'android');
+      assert.equal(device.os_version, 'Android 15');
+      assert.equal(device.is_demo, false);
+      assert.equal(device.status, 'active');
+      assert.equal('agent_token_hash' in device, false);
+      assert.ok(typeof agentToken === 'string' && agentToken.length >= 32);
+
+      // Audit log for device.paired must NEVER contain raw agent_token or hash
+      const pairedAudit = (
+        await adminPool.query(
+          `SELECT after FROM audit_logs
+           WHERE parent_id = $1 AND target_type = 'device' AND target_id = $2 AND action = 'device.paired'`,
+          [userA.parent.id, device.id]
+        )
+      ).rows;
+      assert.equal(pairedAudit.length, 1);
+      assert.equal(JSON.stringify(pairedAudit[0]).includes(agentToken), false);
+      assert.equal(JSON.stringify(pairedAudit[0]).includes(sha256Hex(agentToken)), false);
+
+      // Reusing code #2 fails with 400 PAIRING_CODE_USED
+      const reuseCodeRes = await app.inject({
+        method: 'POST',
+        url: '/api/devices/pair',
+        payload: { code: code2.code, device_name: 'Replay Phone' },
+      });
+      assert.equal(reuseCodeRes.statusCode, 400);
+      assert.equal(reuseCodeRes.json().error.code, 'PAIRING_CODE_USED');
+
+      // Concurrent pairing race on a single fresh code: exactly 1 wins (201), 1 loses (400 PAIRING_CODE_USED)
+      const raceCodeRes = await app.inject({
+        method: 'POST',
+        url: `/api/children/${realChild.id}/pairing-code`,
+        headers: authHeadersA,
+        payload: {},
+      });
+      const raceCode = raceCodeRes.json().code;
+      const [race1, race2] = await Promise.all([
+        app.inject({
+          method: 'POST',
+          url: '/api/devices/pair',
+          payload: { code: raceCode, device_name: 'Race Phone 1' },
+        }),
+        app.inject({
+          method: 'POST',
+          url: '/api/devices/pair',
+          payload: { code: raceCode, device_name: 'Race Phone 2' },
+        }),
+      ]);
+      const raceStatuses = [race1.statusCode, race2.statusCode].sort((a, b) => a - b);
+      assert.deepEqual(raceStatuses, [201, 400]);
+      const raceWinner = race1.statusCode === 201 ? race1.json().device : race2.json().device;
+      const raceLoser = race1.statusCode === 400 ? race1.json() : race2.json();
+      assert.equal(raceLoser.error.code, 'PAIRING_CODE_USED');
+
+      // Add real rules to Bảo An: daily_limit (30m), app_limit (YouTube 20m), app_block (TikTok)
+      for (const rulePayload of [
+        {
+          child_id: realChild.id,
+          type: 'daily_limit',
+          config: { minutes: 30, days: [1, 2, 3, 4, 5, 6, 7] },
+        },
+        {
+          child_id: realChild.id,
+          type: 'app_limit',
+          target_package: 'com.google.android.youtube',
+          config: { minutes: 20 },
+        },
+        {
+          child_id: realChild.id,
+          type: 'app_block',
+          target_package: 'com.zhiliaoapp.musically',
+          config: {},
+        },
+      ]) {
+        const r = await app.inject({
+          method: 'POST',
+          url: '/api/rules',
+          headers: authHeadersA,
+          payload: rulePayload,
+        });
+        assert.equal(r.statusCode, 201);
+      }
+
+      // POST /api/usage rejects future reported_at (>5m) with 400 INVALID_REPORTED_AT
+      const futureRes = await app.inject({
+        method: 'POST',
+        url: '/api/usage',
+        headers: { authorization: `Bearer ${agentToken}` },
+        payload: {
+          reported_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+          snapshots: [],
+        },
+      });
+      assert.equal(futureRes.statusCode, 400);
+      assert.equal(futureRes.json().error.code, 'INVALID_REPORTED_AT');
+
+      // Valid multi-day POST /api/usage batch with in-batch duplicate (today, YouTube)
+      const now = new Date();
+      const today = formatDateInTimeZone(now, userA.parent.timezone);
+      const yesterday = shiftDateString(today, -1);
+      const t1Iso = new Date(now.getTime() - 2 * 60 * 1000).toISOString();
+
+      const ingest1Res = await app.inject({
+        method: 'POST',
+        url: '/api/usage',
+        headers: { authorization: `Bearer ${agentToken}` },
+        payload: {
+          reported_at: t1Iso,
+          battery_level: 84,
+          is_charging: true,
+          snapshots: [
+            {
+              date: today,
+              package_name: 'com.google.android.youtube',
+              app_name: 'YouTube',
+              foreground_seconds: 1200,
+              launch_count: 10,
+            },
+            {
+              date: today,
+              package_name: 'com.google.android.youtube',
+              app_name: 'YouTube',
+              foreground_seconds: 2100, // 35m > 20m app_limit
+              launch_count: 7,
+            },
+            {
+              date: today,
+              package_name: 'com.duolingo',
+              app_name: 'Duolingo',
+              foreground_seconds: 1200, // + 20m => 55m > 30m daily_limit
+              launch_count: 4,
+            },
+            {
+              date: yesterday,
+              package_name: 'com.zhiliaoapp.musically',
+              app_name: 'TikTok',
+              foreground_seconds: 120, // triggers app_block for yesterday
+              launch_count: 2,
+            },
+          ],
+        },
+      });
+      assert.equal(ingest1Res.statusCode, 200);
+      const ingest1 = ingest1Res.json();
+      assert.equal(ingest1.accepted, 3);
+      assert.equal(ingest1.ignored_stale, 0);
+      assert.equal(ingest1.source_switched, true);
+      assert.equal(ingest1.alerts_created, 3);
+      assert.equal(ingest1.device_id, device.id);
+      assert.equal(ingest1.child_id, realChild.id);
+
+      // Verify Overview & ChildDetail immediately reflect real agent data, battery & auto-switched source
+      const detailAfterIngest = await app.inject({
+        method: 'GET',
+        url: `/api/children/${realChild.id}`,
+        headers: { cookie: userA.sessionCookie },
+      });
+      assert.equal(detailAfterIngest.statusCode, 200);
+      const detailData = detailAfterIngest.json().data;
+      assert.equal(detailData.primary_source, 'agent');
+      assert.equal(detailData.primary_source_locked, false);
+      assert.equal(detailData.today_foreground_seconds, 3300);
+      assert.equal(detailData.unread_alerts_count, 3);
+      const syncedDev = detailData.devices.find((d) => d.id === device.id);
+      assert.equal(syncedDev.battery_level, 84);
+      assert.equal(syncedDev.is_charging, true);
+      assert.equal(syncedDev.os_version, 'Android 15');
+
+      // Stale snapshot (older reported_at) is ignored accurately
+      const staleIso = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
+      const staleRes = await app.inject({
+        method: 'POST',
+        url: '/api/usage',
+        headers: { authorization: `Bearer ${agentToken}` },
+        payload: {
+          reported_at: staleIso,
+          snapshots: [
+            {
+              date: today,
+              package_name: 'com.google.android.youtube',
+              app_name: 'YouTube',
+              foreground_seconds: 5000,
+              launch_count: 99,
+            },
+          ],
+        },
+      });
+      assert.equal(staleRes.statusCode, 200);
+      assert.equal(staleRes.json().accepted, 0);
+      assert.equal(staleRes.json().ignored_stale, 1);
+      assert.equal(staleRes.json().source_switched, false);
+      assert.equal(staleRes.json().alerts_created, 0);
+
+      // Newer snapshot with LOWER foreground_seconds keeps monotonic MAX (2100s) and updates higher launch_count (25)
+      const t2Iso = new Date(now.getTime() - 30 * 1000).toISOString();
+      const monotonicRes = await app.inject({
+        method: 'POST',
+        url: '/api/usage',
+        headers: { authorization: `Bearer ${agentToken}` },
+        payload: {
+          reported_at: t2Iso,
+          snapshots: [
+            {
+              date: today,
+              package_name: 'com.google.android.youtube',
+              app_name: 'YouTube',
+              foreground_seconds: 900,
+              launch_count: 25,
+            },
+          ],
+        },
+      });
+      assert.equal(monotonicRes.statusCode, 200);
+      assert.equal(monotonicRes.json().accepted, 1);
+      assert.equal(monotonicRes.json().ignored_stale, 0);
+      assert.equal(monotonicRes.json().source_switched, false);
+      assert.equal(monotonicRes.json().alerts_created, 0); // deduped!
+
+      const ytRow = (
+        await adminPool.query(
+          `SELECT foreground_seconds, launch_count FROM app_usage_daily
+           WHERE child_id = $1 AND device_id = $2 AND date = $3::date AND package_name = 'com.google.android.youtube'`,
+          [realChild.id, device.id, today]
+        )
+      ).rows[0];
+      assert.equal(Number(ytRow.foreground_seconds), 2100);
+      assert.equal(Number(ytRow.launch_count), 25);
+
+      // Heartbeat-only push (snapshots: []) updates battery without touching usage or flipping source
+      const heartbeatOnlyRes = await app.inject({
+        method: 'POST',
+        url: '/api/usage',
+        headers: { authorization: `Bearer ${agentToken}` },
+        payload: {
+          reported_at: now.toISOString(),
+          battery_level: 79,
+          is_charging: false,
+          snapshots: [],
+        },
+      });
+      assert.equal(heartbeatOnlyRes.statusCode, 200);
+      assert.deepEqual(heartbeatOnlyRes.json(), {
+        accepted: 0,
+        ignored_stale: 0,
+        source_switched: false,
+        alerts_created: 0,
+        device_id: device.id,
+        child_id: realChild.id,
+      });
+
+      // Snapshot for childToday + 1 (TZ skew) is accepted & stored, but rules are NOT evaluated for future date
+      const tomorrow = shiftDateString(today, 1);
+      const tomorrowRes = await app.inject({
+        method: 'POST',
+        url: '/api/usage',
+        headers: { authorization: `Bearer ${agentToken}` },
+        payload: {
+          reported_at: now.toISOString(),
+          snapshots: [
+            {
+              date: tomorrow,
+              package_name: 'com.zhiliaoapp.musically',
+              app_name: 'TikTok',
+              foreground_seconds: 600,
+              launch_count: 3,
+            },
+          ],
+        },
+      });
+      assert.equal(tomorrowRes.statusCode, 200);
+      assert.equal(tomorrowRes.json().accepted, 1);
+      assert.equal(tomorrowRes.json().alerts_created, 0);
+
+      // Child archived AFTER pairing code generation -> POST /api/devices/pair rejects with 400 ARCHIVED_CHILD_FORBIDDEN
+      const archiveAfterChild = (
+        await app.inject({
+          method: 'POST',
+          url: '/api/children',
+          headers: authHeadersA,
+          payload: { display_name: 'Bé Sắp Lưu Trữ' },
+        })
+      ).json().data;
+      const archiveAfterCode = (
+        await app.inject({
+          method: 'POST',
+          url: `/api/children/${archiveAfterChild.id}/pairing-code`,
+          headers: authHeadersA,
+          payload: {},
+        })
+      ).json().code;
+      await app.inject({
+        method: 'PATCH',
+        url: `/api/children/${archiveAfterChild.id}`,
+        headers: authHeadersA,
+        payload: { status: 'archived' },
+      });
+      const archivedLatePair = await app.inject({
+        method: 'POST',
+        url: '/api/devices/pair',
+        payload: { code: archiveAfterCode, device_name: 'Late Phone' },
+      });
+      assert.equal(archivedLatePair.statusCode, 400);
+      assert.equal(archivedLatePair.json().error.code, 'ARCHIVED_CHILD_FORBIDDEN');
+
+      // primary_source_locked = true is respected (never auto-switches mock -> agent)
+      const lockedChildRes = await app.inject({
+        method: 'POST',
+        url: '/api/children',
+        headers: authHeadersA,
+        payload: { display_name: 'Bé Khoá Nguồn', primary_source: 'mock' },
+      });
+      const lockedChild = lockedChildRes.json().data;
+      await app.inject({
+        method: 'PATCH',
+        url: `/api/children/${lockedChild.id}`,
+        headers: authHeadersA,
+        payload: { primary_source: 'mock' }, // manual PATCH sets primary_source_locked = true
+      });
+      const lockedCode = (
+        await app.inject({
+          method: 'POST',
+          url: `/api/children/${lockedChild.id}/pairing-code`,
+          headers: authHeadersA,
+          payload: {},
+        })
+      ).json().code;
+      const lockedPair = (
+        await app.inject({
+          method: 'POST',
+          url: '/api/devices/pair',
+          payload: { code: lockedCode, device_name: 'Locked Child Phone' },
+        })
+      ).json();
+      const lockedIngest = await app.inject({
+        method: 'POST',
+        url: '/api/usage',
+        headers: { authorization: `Bearer ${lockedPair.agent_token}` },
+        payload: {
+          reported_at: now.toISOString(),
+          snapshots: [
+            {
+              date: today,
+              package_name: 'com.duolingo',
+              app_name: 'Duolingo',
+              foreground_seconds: 600,
+              launch_count: 2,
+            },
+          ],
+        },
+      });
+      assert.equal(lockedIngest.statusCode, 200);
+      assert.equal(lockedIngest.json().accepted, 1);
+      assert.equal(lockedIngest.json().source_switched, false);
+      const lockedChildAfter = (
+        await adminPool.query(
+          'SELECT primary_source, primary_source_locked FROM children WHERE id = $1',
+          [lockedChild.id]
+        )
+      ).rows[0];
+      assert.equal(lockedChildAfter.primary_source, 'mock');
+      assert.equal(lockedChildAfter.primary_source_locked, true);
+
+      // Revoke raceWinner -> verify GET /api/children/:id/devices orders active first, revoked after
+      const idorRevoke = await app.inject({
+        method: 'DELETE',
+        url: `/api/devices/${device.id}`,
+        headers: authHeadersB,
+      });
+      assert.equal(idorRevoke.statusCode, 404);
+
+      const revokeWinnerRes = await app.inject({
+        method: 'DELETE',
+        url: `/api/devices/${raceWinner.id}`,
+        headers: authHeadersA,
+      });
+      assert.equal(revokeWinnerRes.statusCode, 200);
+      assert.equal(revokeWinnerRes.json().device.status, 'revoked');
+
+      const listDevsRes = await app.inject({
+        method: 'GET',
+        url: `/api/children/${realChild.id}/devices`,
+        headers: { cookie: userA.sessionCookie },
+      });
+      assert.equal(listDevsRes.statusCode, 200);
+      const listedDevs = listDevsRes.json().devices;
+      assert.equal(listedDevs.length, 2);
+      assert.equal(listedDevs[0].id, device.id);
+      assert.equal(listedDevs[0].status, 'active');
+      assert.equal(listedDevs[1].id, raceWinner.id);
+      assert.equal(listedDevs[1].status, 'revoked');
+
+      // Revoke primary device, verify idempotency (no duplicate audit), and verify revoked token -> 401
+      const revoke1 = await app.inject({
+        method: 'DELETE',
+        url: `/api/devices/${device.id}`,
+        headers: authHeadersA,
+      });
+      assert.equal(revoke1.statusCode, 200);
+      assert.equal(revoke1.json().device.status, 'revoked');
+      assert.ok(revoke1.json().device.revoked_at);
+
+      const revoke2 = await app.inject({
+        method: 'DELETE',
+        url: `/api/devices/${device.id}`,
+        headers: authHeadersA,
+      });
+      assert.equal(revoke2.statusCode, 200);
+      assert.equal(revoke2.json().device.status, 'revoked');
+
+      const revokeAuditCount = (
+        await adminPool.query(
+          `SELECT COUNT(*)::int AS cnt FROM audit_logs
+           WHERE parent_id = $1 AND target_type = 'device' AND target_id = $2 AND action = 'device.revoked'`,
+          [userA.parent.id, device.id]
+        )
+      ).rows[0].cnt;
+      assert.equal(revokeAuditCount, 1);
+
+      const tokenHashInDb = (
+        await adminPool.query('SELECT agent_token_hash FROM devices WHERE id = $1', [device.id])
+      ).rows[0].agent_token_hash;
+      assert.equal(tokenHashInDb, null);
+
+      const afterRevokePush = await app.inject({
+        method: 'POST',
+        url: '/api/usage',
+        headers: { authorization: `Bearer ${agentToken}` },
+        payload: { reported_at: now.toISOString(), snapshots: [] },
+      });
+      assert.equal(afterRevokePush.statusCode, 401);
+      assert.equal(afterRevokePush.json().error.code, 'INVALID_AGENT_TOKEN');
+
+      // Offline device check job: alerts ONLY active non-demo devices of active non-demo children >24h offline, deduped per day
+      const pausedChildRes = await app.inject({
+        method: 'POST',
+        url: '/api/children',
+        headers: authHeadersA,
+        payload: { display_name: 'Bé Tạm Dừng', status: 'paused' },
+      });
+      const pausedChild = pausedChildRes.json().data;
+      await adminPool.query(
+        `INSERT INTO devices (child_id, name, platform, is_demo, status, last_seen_at)
+         VALUES ($1, 'Paused Child Phone', 'android', false, 'active', now() - interval '48 hours')`,
+        [pausedChild.id]
+      );
+      await adminPool.query(
+        `UPDATE devices SET last_seen_at = now() - interval '48 hours' WHERE id = $1`,
+        [device.id] // revoked device must be ignored
+      );
+      await adminPool.query(
+        `UPDATE devices SET last_seen_at = now() - interval '48 hours' WHERE child_id = $1`,
+        [demoChild.id] // demo device must be ignored
+      );
+      await adminPool.query(
+        `UPDATE devices SET last_seen_at = now() - interval '30 hours' WHERE id = $1`,
+        [lockedPair.device.id] // active real device of active real child -> SHOULD trigger alert!
+      );
+
+      const checkNow = new Date();
+      const offline1 = await runOfflineDeviceCheck(adminPool, { now: checkNow, offlineHours: 24 });
+      assert.equal(offline1.checked, 1);
+      assert.equal(offline1.alertsCreated, 1);
+
+      // Re-running on same day dedupes strictly to 0 new alerts
+      const offline2 = await runOfflineDeviceCheck(adminPool, { now: checkNow, offlineHours: 24 });
+      assert.equal(offline2.checked, 1);
+      assert.equal(offline2.alertsCreated, 0);
+
+      const offlineAlert = (
+        await adminPool.query(
+          `SELECT type, severity, device_id, rule_id, dedupe_key, message
+           FROM alerts WHERE child_id = $1 AND type = 'device_offline'`,
+          [lockedChild.id]
+        )
+      ).rows[0];
+      assert.ok(offlineAlert);
+      assert.equal(offlineAlert.severity, 'warning');
+      assert.equal(String(offlineAlert.device_id), lockedPair.device.id);
+      assert.equal(offlineAlert.rule_id, null);
+      assert.equal(
+        offlineAlert.dedupe_key,
+        `device_offline:${lockedPair.device.id}:${formatDateInTimeZone(checkNow, userA.parent.timezone)}`
+      );
+    } finally {
+      await app.close();
     }
   });
 });
