@@ -1,0 +1,333 @@
+.kds-rules {
+  min-width: 0;
+}
+
+.kds-rules__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--kds-space-2);
+}
+
+.kds-rules__filter {
+  width: auto;
+  min-width: 195px;
+}
+
+.kds-rules__error {
+  margin-bottom: var(--kds-space-4);
+}
+
+/* Compact Policy Summary Strip */
+.kds-rules__summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 12px 20px;
+  margin-bottom: var(--kds-space-5);
+  background-color: var(--kds-surface-1);
+  border: 1px solid var(--kds-border-default);
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--kds-ink-secondary);
+}
+
+.kds-rules__summary-item {
+  white-space: nowrap;
+}
+
+.kds-rules__summary-val {
+  font-weight: 600;
+  color: var(--kds-ink-primary);
+}
+
+.kds-rules__summary-sep {
+  color: var(--kds-ink-muted);
+}
+
+/* Child-Grouped Editorial Policy Sheets */
+.kds-rules__groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kds-space-5);
+}
+
+.kds-rules__group {
+  background-color: var(--kds-surface-1);
+  border: 1px solid var(--kds-border-default);
+  border-radius: 12px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.kds-rules__group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  background-color: var(--kds-subtle-band);
+  border-bottom: 1px solid var(--kds-border-default);
+}
+
+.kds-rules__group-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.kds-rules__group-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--kds-ink-primary);
+}
+
+.kds-rules__group-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.kds-rules__group-count {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--kds-ink-tertiary);
+}
+
+/* 1-Row Policy Items */
+.kds-rules__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.kds-rules__item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 184px minmax(180px, 1.1fr) minmax(210px, 1.5fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--kds-border-subtle);
+  background-color: var(--kds-surface-1);
+  transition: background-color 140ms ease, opacity 140ms ease;
+  min-width: 0;
+}
+
+.kds-rules__item:last-child {
+  border-bottom: none;
+}
+
+.kds-rules__item:hover {
+  background-color: var(--kds-row-hover);
+}
+
+.kds-rules__item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background-color: var(--kds-ink-muted);
+}
+
+.kds-rules__item--warn::before {
+  background-color: var(--kds-warn);
+}
+
+.kds-rules__item--danger::before {
+  background-color: var(--kds-danger);
+}
+
+.kds-rules__item--off {
+  opacity: 0.68;
+}
+
+.kds-rules__col-type {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.kds-rules__col-target,
+.kds-rules__col-cond {
+  min-width: 0;
+}
+
+.kds-rules__target {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--kds-ink-primary);
+  overflow-wrap: anywhere;
+}
+
+.kds-rules__condition {
+  display: block;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--kds-ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.kds-rules__col-controls {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kds-rules__switch-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.kds-rules__divider {
+  width: 1px;
+  height: 18px;
+  background-color: var(--kds-border-default);
+  flex-shrink: 0;
+}
+
+.kds-rules__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* RuleFormDialog shared weekday & checkbox controls */
+.kds-rules__days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kds-rules__day-btn {
+  min-width: 44px;
+  min-height: var(--kds-control-height);
+  padding: 0 10px;
+  border-radius: var(--kds-radius-md);
+  border: 1px solid var(--kds-border-default);
+  background-color: var(--kds-surface-1);
+  color: var(--kds-ink-secondary);
+  font-family: var(--kds-font-mono);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.kds-rules__day-btn:hover {
+  border-color: var(--kds-border-strong);
+  color: var(--kds-ink-primary);
+}
+
+.kds-rules__day-btn--active {
+  background-color: var(--kds-accent);
+  border-color: var(--kds-accent);
+  color: var(--kds-accent-ink);
+  font-weight: 600;
+}
+
+.kds-rules__checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--kds-space-2);
+  min-height: var(--kds-control-height);
+  cursor: pointer;
+  color: var(--kds-ink-secondary);
+  font-size: 13px;
+}
+
+.kds-rules__confirm-text {
+  font-size: 13px;
+  color: var(--kds-ink-secondary);
+  line-height: 1.6;
+}
+
+.kds-rules__confirm-text strong {
+  color: var(--kds-ink-primary);
+}
+
+@media (max-width: 1079px) and (min-width: 920px) {
+  .kds-rules__item {
+    grid-template-columns: 172px minmax(0, 1.1fr) minmax(0, 1.4fr) auto;
+    gap: 12px;
+    padding: 12px 16px;
+  }
+}
+
+/* Mobile <= 919px: Clean 3-line stack */
+@media (max-width: 919px) {
+  .kds-rules__group-head {
+    padding: 12px 16px;
+  }
+
+  .kds-rules__item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'type switch'
+      'target target'
+      'cond cond'
+      'actions actions';
+    gap: 6px 12px;
+    padding: 14px 16px;
+  }
+
+  .kds-rules__col-type {
+    grid-area: type;
+    align-self: center;
+  }
+
+  .kds-rules__col-target {
+    grid-area: target;
+  }
+
+  .kds-rules__col-cond {
+    grid-area: cond;
+  }
+
+  .kds-rules__col-controls {
+    display: contents;
+  }
+
+  .kds-rules__switch-wrap {
+    grid-area: switch;
+    justify-self: end;
+    align-self: center;
+  }
+
+  .kds-rules__divider {
+    display: none;
+  }
+
+  .kds-rules__actions {
+    grid-area: actions;
+    justify-self: end;
+    margin-top: 4px;
+    gap: 4px;
+  }
+}
+
+@media (max-width: 600px) {
+  .kds-rules__summary-strip {
+    padding: 12px 14px;
+    gap: 6px 10px;
+  }
+
+  .kds-rules__summary-sep {
+    display: none;
+  }
+
+  .kds-rules__filter {
+    width: 100%;
+    min-width: 0;
+  }
+}

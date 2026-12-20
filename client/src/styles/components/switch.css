@@ -1,0 +1,91 @@
+.kds-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: var(--kds-control-height);
+  min-height: var(--kds-control-height);
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--kds-radius-control);
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.kds-switch:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.kds-switch__track {
+  position: relative;
+  width: 42px;
+  height: 24px;
+  padding: 2px;
+  border-radius: var(--kds-radius-pill);
+  border: 1px solid var(--kds-control-border);
+  background-color: var(--kds-surface-2);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.kds-switch:hover:not(:disabled) .kds-switch__track {
+  border-color: var(--kds-control-border-hover);
+}
+
+.kds-switch__thumb {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background-color: #ffffff;
+  border: 1px solid var(--kds-border-default);
+  transform: translateX(0);
+  transition: transform 150ms ease, border-color 140ms ease;
+}
+
+.kds-switch__thumb::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 7px;
+  border-radius: 1px;
+  background-color: var(--kds-control-border);
+  transform: translate(-50%, -50%);
+  transition: background-color 140ms ease;
+}
+
+.kds-switch--on .kds-switch__track {
+  background-color: var(--kds-brand);
+  border-color: var(--kds-brand);
+}
+
+.kds-switch--on:hover:not(:disabled) .kds-switch__track {
+  background-color: var(--kds-brand-hover);
+  border-color: var(--kds-brand-hover);
+}
+
+.kds-switch--on .kds-switch__thumb {
+  transform: translateX(18px);
+  border-color: transparent;
+}
+
+.kds-switch--on .kds-switch__thumb::after {
+  background-color: var(--kds-brand);
+}
+
+.kds-switch__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--kds-ink-secondary);
+  white-space: nowrap;
+}
+
+.kds-switch--on .kds-switch__label {
+  color: var(--kds-ink-primary);
+}

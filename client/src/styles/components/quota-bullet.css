@@ -1,0 +1,88 @@
+.kds-bullet {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+}
+
+.kds-bullet__bar-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 18px;
+}
+
+.kds-bullet__track {
+  position: relative;
+  width: 100%;
+  height: 10px;
+  border-radius: 3px;
+  background-color: var(--kds-chart-track);
+  overflow: hidden;
+}
+
+.kds-bullet__fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+}
+
+.kds-bullet__fill--base {
+  background-color: var(--kds-chart-base-bar);
+  border-radius: 3px 0 0 3px;
+}
+
+.kds-bullet__fill--warn {
+  background-color: var(--kds-warn);
+  border-radius: 3px;
+}
+
+.kds-bullet__fill--muted {
+  background-color: var(--kds-ink-muted);
+  border-radius: 3px;
+}
+
+.kds-bullet__fill--excess {
+  background-color: var(--kds-chart-excess);
+  border-radius: 0 3px 3px 0;
+}
+
+.kds-bullet__notch {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  transform: translateX(-50%);
+  background-color: var(--kds-ink-primary);
+  border-radius: 1px;
+  pointer-events: none;
+}
+
+.kds-bullet__scale {
+  position: relative;
+  width: 100%;
+  min-height: 16px;
+}
+
+.kds-bullet__label {
+  position: absolute;
+  top: 0;
+  font-family: var(--kds-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--kds-ink-tertiary);
+  white-space: nowrap;
+}
+
+.kds-bullet__label--start {
+  position: static;
+  display: inline-block;
+}
+
+.kds-bullet__label--center {
+  transform: translateX(-50%);
+}

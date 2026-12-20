@@ -1,0 +1,76 @@
+.kds-dialog__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--kds-space-4);
+  background-color: rgba(28, 27, 24, 0.48);
+}
+
+.kds-dialog {
+  width: 100%;
+  max-width: 560px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--kds-radius-card);
+  border: 1px solid var(--kds-border-default);
+  background-color: var(--kds-surface-1);
+  box-shadow: var(--kds-shadow-modal);
+  overflow: hidden;
+}
+
+.kds-dialog--sm {
+  max-width: 440px;
+}
+
+.kds-dialog--danger {
+  border-top: 3px solid var(--kds-danger);
+}
+
+.kds-dialog__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kds-space-3);
+  padding: var(--kds-space-3) var(--kds-space-4) var(--kds-space-3) var(--kds-space-5);
+  border-bottom: 1px solid var(--kds-border-subtle);
+}
+
+.kds-dialog__title {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--kds-ink-primary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.kds-dialog__body {
+  padding: var(--kds-space-5);
+  overflow-y: auto;
+  min-width: 0;
+}
+
+.kds-dialog__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--kds-space-2);
+  padding: var(--kds-space-4) var(--kds-space-5);
+  border-top: 1px solid var(--kds-border-subtle);
+  background-color: var(--kds-subtle-band);
+}
+
+@media (max-width: 600px) {
+  .kds-dialog__header {
+    padding: var(--kds-space-3) var(--kds-space-3) var(--kds-space-3) var(--kds-space-4);
+  }
+
+  .kds-dialog__body,
+  .kds-dialog__footer {
+    padding: var(--kds-space-4);
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "kidsguard-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "dev:local": "node src/scripts/dev-local.js",
+    "dev:stack": "node src/scripts/dev-local.js --with-client",
+    "migrate": "node src/scripts/migrate.js",
+    "seed": "node src/scripts/seed.js",
+    "test": "node --test ../tests/server/*.test.js",
+    "check": "node --input-type=module -e \"import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process'; for (const d of fs.readdirSync('src', { recursive: true, withFileTypes: true })) { if (d.isFile() && d.name.endsWith('.js')) execFileSync(process.execPath, ['--check', path.join(d.parentPath, d.name)], { stdio: 'inherit' }); }\""
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.0.2",
+    "@fastify/helmet": "^13.0.1",
+    "@fastify/rate-limit": "^10.2.2",
+    "fastify": "^5.2.1",
+    "pg": "^8.14.1"
+  },
+  "devDependencies": {
+    "embedded-postgres": "16.16.0-beta.19"
+  }
+}

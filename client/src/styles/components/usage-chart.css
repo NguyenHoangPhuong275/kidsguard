@@ -1,0 +1,191 @@
+.kds-usage-chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kds-space-3);
+  height: 100%;
+}
+
+.kds-usage-chart__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kds-space-2) var(--kds-space-3);
+  min-height: 28px;
+  font-size: 12px;
+  color: var(--kds-ink-secondary);
+}
+
+.kds-usage-chart__readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--kds-space-2);
+  min-width: 0;
+}
+
+.kds-usage-chart__date {
+  padding: 2px 8px;
+  border-radius: var(--kds-radius-xs);
+  background-color: var(--kds-surface-2);
+  border: 1px solid var(--kds-border-subtle);
+  color: var(--kds-ink-secondary);
+  font-size: 11px;
+}
+
+.kds-usage-chart__val {
+  color: var(--kds-ink-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.kds-usage-chart__meta {
+  color: var(--kds-ink-tertiary);
+}
+
+.kds-usage-chart__legend {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--kds-space-3);
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--kds-ink-tertiary);
+}
+
+.kds-usage-chart__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.kds-usage-chart__swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.kds-usage-chart__swatch--base {
+  background-color: var(--kds-chart-base);
+}
+
+.kds-usage-chart__swatch--excess {
+  background-color: var(--kds-chart-excess);
+}
+
+.kds-usage-chart__frame {
+  width: 100%;
+  min-width: 0;
+}
+
+.kds-usage-chart__svg {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.kds-usage-chart__grid {
+  stroke: var(--kds-chart-grid);
+  stroke-width: 1;
+}
+
+.kds-usage-chart__baseline {
+  stroke: var(--kds-chart-baseline);
+  stroke-width: 1;
+}
+
+.kds-usage-chart__y-axis {
+  fill: var(--kds-ink-tertiary);
+  font-size: 11px;
+  font-weight: 400;
+  font-family: var(--kds-font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.kds-usage-chart__x-axis {
+  fill: var(--kds-ink-tertiary);
+  font-size: 11px;
+  font-weight: 400;
+  font-family: var(--kds-font-mono);
+}
+
+.kds-usage-chart__x-axis--active {
+  fill: var(--kds-ink-primary);
+  font-weight: 600;
+}
+
+.kds-usage-chart__limit-overlay {
+  pointer-events: none;
+}
+
+.kds-usage-chart__limit-line {
+  stroke: var(--kds-chart-excess-ink);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 3;
+}
+
+.kds-usage-chart__limit-badge {
+  fill: var(--kds-chart-excess-soft);
+  stroke: var(--kds-chart-excess-bd);
+  stroke-width: 1;
+}
+
+.kds-usage-chart__limit-label {
+  fill: var(--kds-chart-excess-ink);
+  font-size: 10px;
+  font-weight: 600;
+  font-family: var(--kds-font-sans);
+}
+
+.kds-usage-chart__col {
+  cursor: pointer;
+}
+
+.kds-usage-chart__col-bg {
+  fill: transparent;
+  transition: fill 120ms ease;
+}
+
+.kds-usage-chart__col:hover .kds-usage-chart__col-bg {
+  fill: var(--kds-chart-col-hover);
+}
+
+.kds-usage-chart__col-bg--selected {
+  fill: var(--kds-chart-col-selected);
+}
+
+.kds-usage-chart__base {
+  fill: var(--kds-chart-base);
+  transition: fill 120ms ease;
+}
+
+.kds-usage-chart__base--active {
+  fill: var(--kds-chart-base-active);
+}
+
+.kds-usage-chart__excess {
+  fill: var(--kds-chart-excess);
+  transition: fill 120ms ease;
+}
+
+.kds-usage-chart__excess--active {
+  fill: var(--kds-chart-excess-active);
+}
+
+.kds-usage-chart__seam {
+  fill: var(--kds-surface-1);
+  pointer-events: none;
+}
+
+.kds-usage-chart__sel-dot {
+  fill: var(--kds-ink-primary);
+  pointer-events: none;
+}
+
+.kds-usage-chart__zero-selected {
+  fill: var(--kds-ink-primary);
+  pointer-events: none;
+}

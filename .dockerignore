@@ -1,0 +1,15 @@
+node_modules
+client/node_modules
+client/dist
+server/node_modules
+.local-pgdata
+.env
+.env.*
+.git
+.gitignore
+*.log
+coverage
+tests
+*.md
+docker-compose.yml
+database/seed.sql

@@ -1,0 +1,213 @@
+/* Sidebar acts purely as the mobile slide-over drawer (hidden on desktop > 1040px) */
+.kds-sidebar {
+  display: none;
+}
+
+.kds-sidebar__backdrop {
+  display: none;
+}
+
+@media (max-width: 1040px) {
+  .kds-sidebar {
+    width: min(300px, 84vw);
+    display: flex;
+    flex-direction: column;
+    background-color: var(--kds-surface-1);
+    border-right: 1px solid var(--kds-border-default);
+    padding: 0 12px 16px;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 60;
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition: transform 160ms ease, visibility 160ms ease;
+  }
+
+  .kds-sidebar--open {
+    visibility: visible;
+    transform: translateX(0);
+  }
+
+  .kds-sidebar__brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 56px;
+    padding: 8px 4px 8px 8px;
+    border-bottom: 1px solid var(--kds-border-subtle);
+    margin-bottom: 16px;
+  }
+
+  .kds-sidebar__brand-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .kds-sidebar__brand-copy {
+    min-width: 0;
+  }
+
+  .kds-sidebar__title {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--kds-ink-primary);
+    line-height: 1.25;
+  }
+
+  .kds-sidebar__tag {
+    font-size: 11px;
+    color: var(--kds-ink-tertiary);
+    line-height: 1.35;
+  }
+
+  .kds-sidebar .kds-sidebar__close-btn {
+    flex-shrink: 0;
+  }
+
+  .kds-sidebar__section-label {
+    padding: 0 12px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--kds-ink-tertiary);
+  }
+
+  .kds-sidebar__nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+  }
+
+  .kds-sidebar__link {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--kds-control-height);
+    padding: 0 12px;
+    border-radius: 7px;
+    color: var(--kds-ink-secondary);
+    font-size: 13px;
+    font-weight: 500;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+
+  .kds-sidebar__link:hover {
+    background-color: var(--kds-inset);
+    color: var(--kds-ink-primary);
+    text-decoration: none;
+  }
+
+  .kds-sidebar__link-main {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .kds-sidebar__link-icon {
+    color: var(--kds-ink-tertiary);
+  }
+
+  .kds-sidebar__link--active {
+    background-color: var(--kds-surface-2);
+    color: var(--kds-ink-primary);
+    font-weight: 600;
+  }
+
+  .kds-sidebar__link--active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background-color: var(--kds-ink-primary);
+  }
+
+  .kds-sidebar__link--active:hover {
+    background-color: var(--kds-surface-2);
+    color: var(--kds-ink-primary);
+  }
+
+  .kds-sidebar__link--active .kds-sidebar__link-icon {
+    color: var(--kds-ink-primary);
+  }
+
+  .kds-sidebar__count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 5px;
+    background-color: var(--kds-danger);
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .kds-sidebar__footer {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--kds-border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .kds-sidebar__user {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px;
+    border-radius: 8px;
+    background-color: var(--kds-inset);
+    border: 1px solid var(--kds-border-subtle);
+  }
+
+  .kds-sidebar__user-meta {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .kds-sidebar__user-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--kds-ink-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kds-sidebar__user-email {
+    font-size: 11px;
+    color: var(--kds-ink-tertiary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kds-sidebar__logout {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .kds-sidebar__backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background-color: rgba(28, 25, 23, 0.42);
+  }
+}

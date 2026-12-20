@@ -1,0 +1,43 @@
+.kds-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--kds-radius-tag);
+  border: 1px solid var(--kds-border-default);
+  background-color: var(--kds-surface-2);
+  color: var(--kds-ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.kds-badge--accent {
+  background-color: var(--kds-accent-soft);
+  border-color: var(--kds-accent-border);
+  color: var(--kds-accent-badge-ink);
+}
+
+.kds-badge--ok {
+  background-color: var(--kds-ok-soft);
+  border-color: var(--kds-ok-border);
+  color: var(--kds-ok-text);
+}
+
+.kds-badge--warn {
+  background-color: var(--kds-warn-soft);
+  border-color: var(--kds-warn-border);
+  color: var(--kds-warn-text);
+}
+
+.kds-badge--danger {
+  background-color: var(--kds-danger-soft);
+  border-color: var(--kds-danger-border);
+  color: var(--kds-danger-text);
+}
+
+.kds-badge--outline {
+  background-color: transparent;
+}
