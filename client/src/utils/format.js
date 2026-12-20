@@ -1,4 +1,5 @@
 export const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
+export const WARN_RATIO_THRESHOLD = 0.85;
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATE_TIME_FORMATTERS = new Map();
@@ -110,7 +111,7 @@ export function roundedTopRectPath(x, y, width, height, radius) {
   ].join(' ');
 }
 
-export const DATA_SOURCE_LABELS = {
+const DATA_SOURCE_LABELS = {
   mock: 'Dữ liệu mẫu',
   agent: 'Thiết bị trẻ',
 };
@@ -120,7 +121,7 @@ export function formatDataSource(source) {
   return DATA_SOURCE_LABELS[source] || String(source);
 }
 
-export const DEVICE_PLATFORM_LABELS = {
+const DEVICE_PLATFORM_LABELS = {
   android: 'Android',
   ios: 'iOS',
   mock: 'Dữ liệu mẫu',
@@ -264,4 +265,68 @@ export function formatRuleParts(rule) {
     };
   }
   return { target: '', isMonoTarget: false, condition: '' };
+}
+
+export function computeQuotaMetrics(usedSeconds, limitMinutes) {
+  const safeUsed = Math.max(0, Number(usedSeconds) || 0);
+  const numericLimit = Number(limitMinutes);
+  const hasLimit = Number.isFinite(numericLimit) && numericLimit > 0;
+  const limitSeconds = hasLimit ? numericLimit * 60 : 0;
+  const ratio = hasLimit ? safeUsed / limitSeconds : 0;
+  const percent = hasLimit ? Math.round(ratio * 100) : 0;
+  const isOver = hasLimit && safeUsed > limitSeconds;
+  const isWarn = hasLimit && !isOver && ratio >= WARN_RATIO_THRESHOLD;
+  const excessSeconds = isOver ? safeUsed - limitSeconds : 0;
+  const remainingSeconds = hasLimit && !isOver ? limitSeconds - safeUsed : 0;
+  const tone = !hasLimit ? 'neutral' : isOver ? 'danger' : isWarn ? 'warn' : 'ok';
+
+  return {
+    hasLimit,
+    limitSeconds,
+    ratio,
+    percent,
+    isOver,
+    isWarn,
+    excessSeconds,
+    remainingSeconds,
+    tone,
+  };
+}
+
+export function getAlertSeverityTone(severity) {
+  if (severity === 'critical') return 'danger';
+  if (severity === 'warning') return 'warn';
+  return 'accent';
+}
+
+export function partitionChildrenByDemo(children = []) {
+  const realChildren = [];
+  const demoChildren = [];
+  for (const child of children || []) {
+    if (!child) continue;
+    if (child.is_demo) demoChildren.push(child);
+    else realChildren.push(child);
+  }
+  return { realChildren, demoChildren };
+}
+
+export function getAppLimitStatus(app, { watchedLabel = 'Cần cảnh báo' } = {}) {
+  if (!app) {
+    return { limitSeconds: 0, isOverLimit: false, badge: null };
+  }
+  const limitMinutes = Number(app.limit_minutes) || 0;
+  const limitSeconds = limitMinutes > 0 ? limitMinutes * 60 : 0;
+  const usedSeconds = Math.max(0, Number(app.foreground_seconds) || 0);
+  const isOverLimit = limitSeconds > 0 && usedSeconds > limitSeconds;
+
+  let badge = null;
+  if (app.is_watched) {
+    badge = { label: watchedLabel, tone: 'danger' };
+  } else if (isOverLimit) {
+    badge = { label: `Vượt ${app.limit_minutes}p`, tone: 'danger' };
+  } else if (limitMinutes > 0) {
+    badge = { label: `Hạn ${app.limit_minutes}p`, tone: 'neutral' };
+  }
+
+  return { limitSeconds, isOverLimit, badge };
 }

@@ -119,14 +119,22 @@ async function stopPostgresCleanly(pg, pgDataDir) {
 
   if (pgCtlPath && fs.existsSync(pgCtlPath)) {
     const exited = new Promise((resolve) => proc.once('exit', () => resolve(true)));
+    let ctlFailed = false;
     const ctl = spawn(pgCtlPath, ['stop', '-D', pgDataDir, '-m', 'fast', '-w', '-t', '5'], {
       stdio: 'ignore',
+    });
+    const ctlErrored = new Promise((resolve) => {
+      ctl.once('error', () => {
+        ctlFailed = true;
+        resolve(false);
+      });
     });
     ctl.unref();
 
     let timeoutId;
     const didExit = await Promise.race([
       exited,
+      ctlErrored,
       new Promise((resolve) => {
         timeoutId = setTimeout(() => resolve(false), PG_STOP_TIMEOUT_MS);
         timeoutId.unref?.();
@@ -134,7 +142,7 @@ async function stopPostgresCleanly(pg, pgDataDir) {
     ]);
     clearTimeout(timeoutId);
 
-    if (didExit) {
+    if (didExit && !ctlFailed) {
       pg.process = undefined;
       return;
     }
@@ -225,12 +233,23 @@ function handleOidcAuthRequest(url, res, issuedCodes) {
     return;
   }
 
+  let cb;
+  try {
+    cb = new URL(redirectUri);
+  } catch {
+    writeJson(res, 400, { error: 'invalid_request' });
+    return;
+  }
+  if (cb.protocol !== 'http:' && cb.protocol !== 'https:') {
+    writeJson(res, 400, { error: 'invalid_request' });
+    return;
+  }
+
   const nowMs = Date.now();
   pruneExpiredCodes(issuedCodes, nowMs);
 
   const code = crypto.randomBytes(16).toString('base64url');
   issuedCodes.set(code, { nonce, codeChallenge, expiresAt: nowMs + OIDC_CODE_TTL_MS });
-  const cb = new URL(redirectUri);
   cb.searchParams.set('code', code);
   cb.searchParams.set('state', state);
   res.writeHead(302, { Location: cb.toString() });
@@ -243,8 +262,8 @@ async function handleOidcTokenRequest(req, res, { clientId, email, name, private
     rawBody = await readRequestBodyWithLimit(req, MAX_TOKEN_BODY_BYTES);
   } catch (err) {
     if (err?.code === 'PAYLOAD_TOO_LARGE') {
-      writeJson(res, 413, { error: 'payload_too_large' });
-      req.destroy();
+      writeJson(res, 413, { error: 'payload_too_large' }, { connection: 'close' });
+      res.once('finish', () => req.destroy());
       return;
     }
     writeJson(res, 400, { error: 'invalid_request' });
@@ -282,15 +301,35 @@ function startLocalOidcEmulator({ clientId, email, name }) {
 
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
-      const url = new URL(req.url, 'http://127.0.0.1');
+      let url;
+      try {
+        url = new URL(req.url || '/', 'http://127.0.0.1');
+      } catch {
+        writeJson(res, 400, { error: 'invalid_request' });
+        return;
+      }
 
       if (url.pathname === '/auth' && req.method === 'GET') {
-        handleOidcAuthRequest(url, res, issuedCodes);
+        try {
+          handleOidcAuthRequest(url, res, issuedCodes);
+        } catch {
+          if (!res.headersSent) writeJson(res, 500, { error: 'server_error' });
+          else res.end();
+        }
         return;
       }
 
       if (url.pathname === '/token' && req.method === 'POST') {
-        void handleOidcTokenRequest(req, res, { clientId, email, name, privateKey, issuedCodes });
+        handleOidcTokenRequest(req, res, {
+          clientId,
+          email,
+          name,
+          privateKey,
+          issuedCodes,
+        }).catch(() => {
+          if (!res.headersSent) writeJson(res, 500, { error: 'server_error' });
+          else res.end();
+        });
         return;
       }
 
@@ -351,7 +390,7 @@ async function resolveLocalClusterConfig(mergedEnv) {
   return { pgDataDir, isInitialised, pgPassword, csrfSecret, pgPort };
 }
 
-async function startEmbeddedDatabase({ pgDataDir, isInitialised, pgPassword, pgPort }) {
+async function startEmbeddedDatabase({ pgDataDir, isInitialised, pgPassword, pgPort }, resources) {
   const pg = new EmbeddedPostgres({
     databaseDir: pgDataDir,
     user: DB_USER,
@@ -366,6 +405,7 @@ async function startEmbeddedDatabase({ pgDataDir, isInitialised, pgPassword, pgP
     onError: (err) => console.error('[local-pg]', err),
   });
 
+  if (resources) resources.pg = pg;
   if (!isInitialised) {
     console.log(`[local-dev] Initializing embedded PostgreSQL 16 in ${pgDataDir}...`);
     await pg.initialise();
@@ -392,10 +432,42 @@ async function configureLocalOAuth(mergedEnv) {
   return { googleClientId, googleClientSecret, oidcEmulator };
 }
 
-async function cleanupResources({ viteProc, app, oidcEmulator, pg, pgDataDir }) {
-  if (viteProc && viteProc.exitCode === null) {
-    viteProc.kill('SIGTERM');
+async function stopChildProcess(proc, timeoutMs = 3_000) {
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+  const exited = new Promise((resolve) => {
+    proc.once('exit', resolve);
+    proc.once('error', resolve);
+  });
+  try {
+    proc.kill('SIGTERM');
+  } catch {
+    return;
   }
+  let timer;
+  const timedOut = await Promise.race([
+    exited.then(() => false),
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve(true), timeoutMs);
+      timer.unref?.();
+    }),
+  ]);
+  clearTimeout(timer);
+  if (timedOut && proc.exitCode === null && proc.signalCode === null) {
+    try {
+      proc.kill('SIGKILL');
+    } catch {}
+    await Promise.race([
+      exited,
+      new Promise((resolve) => {
+        const killTimer = setTimeout(resolve, 1_000);
+        killTimer.unref?.();
+      }),
+    ]);
+  }
+}
+
+async function cleanupResources({ viteProc, app, oidcEmulator, pg, pgDataDir }) {
+  await stopChildProcess(viteProc);
   if (app) {
     try {
       await app.close();
@@ -421,15 +493,54 @@ async function main() {
   }
 
   const cluster = await resolveLocalClusterConfig(mergedEnv);
-  const pg = await startEmbeddedDatabase(cluster);
+  const resources = {
+    viteProc: null,
+    app: null,
+    oidcEmulator: null,
+    pg: null,
+    pgDataDir: cluster.pgDataDir,
+  };
 
-  const resources = { viteProc: null, app: null, oidcEmulator: null, pg, pgDataDir: cluster.pgDataDir };
+  let shuttingDown = false;
+  let shutdownPromise = null;
+  const shutdown = async (exitCode = 0) => {
+    if (shuttingDown) return shutdownPromise;
+    shuttingDown = true;
+    process.exitCode = exitCode;
+    const failsafe = setTimeout(() => process.exit(exitCode || 1), 10_000);
+    failsafe.unref?.();
+    shutdownPromise = (async () => {
+      try {
+        await cleanupResources(resources);
+      } finally {
+        clearTimeout(failsafe);
+      }
+    })();
+    return shutdownPromise;
+  };
+
+  process.on('SIGINT', () => {
+    void shutdown(0);
+  });
+  process.on('SIGTERM', () => {
+    void shutdown(0);
+  });
 
   try {
+    const pg = await startEmbeddedDatabase(cluster, resources);
+    if (shuttingDown) {
+      await shutdownPromise;
+      return;
+    }
+
     await ensureDatabaseExists(pg, DB_NAME);
+    if (shuttingDown) {
+      await shutdownPromise;
+      return;
+    }
 
     const databaseUrl = `postgres://${DB_USER}:${encodeURIComponent(cluster.pgPassword)}@127.0.0.1:${cluster.pgPort}/${DB_NAME}`;
-    const migrationPool = createDbPool(databaseUrl);
+    const migrationPool = createDbPool(databaseUrl, { statementTimeout: 0, queryTimeout: 0 });
     try {
       const applied = await runMigrations(migrationPool);
       if (applied.length > 0) {
@@ -438,9 +549,17 @@ async function main() {
     } finally {
       await migrationPool.end();
     }
+    if (shuttingDown) {
+      await shutdownPromise;
+      return;
+    }
 
     const oauth = await configureLocalOAuth(mergedEnv);
     resources.oidcEmulator = oauth.oidcEmulator;
+    if (shuttingDown) {
+      await shutdownPromise;
+      return;
+    }
 
     const appOrigin = (mergedEnv.APP_ORIGIN || 'http://localhost:5173').trim();
     const config = loadConfig(
@@ -471,7 +590,16 @@ async function main() {
       : createGoogleOAuthClient(config);
 
     resources.app = await buildApp({ config, googleOAuth, enableScheduler: true });
+    if (shuttingDown) {
+      await shutdownPromise;
+      return;
+    }
+
     await resources.app.listen({ port: config.port, host: '127.0.0.1' });
+    if (shuttingDown) {
+      await shutdownPromise;
+      return;
+    }
 
     console.log(
       `[local-dev] Embedded PostgreSQL 16 ready at 127.0.0.1:${cluster.pgPort}/${DB_NAME} (data: ${cluster.pgDataDir})`
@@ -485,23 +613,14 @@ async function main() {
       console.log('[local-dev] OAuth mode: real Google OAuth 2.0');
     }
 
-    let shuttingDown = false;
-    const shutdown = async (exitCode = 0) => {
-      if (shuttingDown) return;
-      shuttingDown = true;
-      process.exitCode = exitCode;
-      await cleanupResources(resources);
-    };
-
-    process.on('SIGINT', () => {
-      void shutdown(0);
-    });
-    process.on('SIGTERM', () => {
-      void shutdown(0);
-    });
-
     if (withClient) {
       resources.viteProc = spawnViteClient(CLIENT_DIR);
+      resources.viteProc.once('error', (err) => {
+        console.error('[local-dev] Frontend process error:', err.message);
+        if (!shuttingDown) {
+          void shutdown(1);
+        }
+      });
       resources.viteProc.once('exit', (code) => {
         if (!shuttingDown) {
           void shutdown(code ?? 0);

@@ -17,15 +17,29 @@ export async function requireOwnedChild(
   dbClient,
   { parentId, childId, preset = 'id', forUpdate = false }
 ) {
-  const columns = CHILD_COLUMN_PRESETS[preset];
-  if (!columns) {
-    throw new Error(`Unknown child column preset: ${preset}`);
+  let res;
+  if (preset === 'usage') {
+    const lockSql = forUpdate ? ' FOR UPDATE OF c' : '';
+    res = await dbClient.query(
+      `SELECT c.id, c.parent_id, c.display_name, c.timezone, c.primary_source, c.status,
+              r.config AS daily_limit_config
+       FROM children c
+       LEFT JOIN rules r
+         ON r.child_id = c.id AND r.type = 'daily_limit' AND r.enabled = true
+       WHERE c.id = $1 AND c.parent_id = $2${lockSql}`,
+      [childId, parentId]
+    );
+  } else {
+    const columns = CHILD_COLUMN_PRESETS[preset];
+    if (!columns) {
+      throw new Error(`Unknown child column preset: ${preset}`);
+    }
+    const lockSql = forUpdate ? ' FOR UPDATE' : '';
+    res = await dbClient.query(
+      `SELECT ${columns} FROM children WHERE id = $1 AND parent_id = $2${lockSql}`,
+      [childId, parentId]
+    );
   }
-  const lockSql = forUpdate ? ' FOR UPDATE' : '';
-  const res = await dbClient.query(
-    `SELECT ${columns} FROM children WHERE id = $1 AND parent_id = $2${lockSql}`,
-    [childId, parentId]
-  );
   const child = res.rows[0];
   if (!child) {
     throw new AppError(404, 'CHILD_NOT_FOUND', 'Không tìm thấy hồ sơ trẻ.');
@@ -55,6 +69,97 @@ export function buildPagination({ page, limit, total }) {
     limit,
     total: safeTotal,
     pages: safeTotal === 0 ? 0 : Math.ceil(safeTotal / limit),
+  };
+}
+
+/**
+ * Single-query paginated list with optional anti-IDOR child ownership check,
+ * Index-Only count CTE, and late join on at most `limit` rows (zero extra
+ * round-trip on empty pages where page > 1).
+ */
+export async function queryPaginatedList(
+  pool,
+  {
+    table,
+    alias = 'a',
+    parentId,
+    childId,
+    extraConditions = [],
+    extraParams = [],
+    pageColumns,
+    outerColumns,
+    outerJoinSql = '',
+    orderBySql,
+    outerOrderBySql,
+    page = 1,
+    limit = 20,
+    idFields = ['id'],
+  }
+) {
+  const params = [parentId];
+  const conditions = [`${alias}.parent_id = $1`];
+  let ownedCteSql = 'SELECT true AS ok';
+
+  if (childId) {
+    params.push(childId);
+    const childParamIdx = params.length;
+    ownedCteSql = `SELECT EXISTS(SELECT 1 FROM children WHERE id = $${childParamIdx} AND parent_id = $1) AS ok`;
+    conditions.push(`${alias}.child_id = $${childParamIdx}`);
+  }
+
+  for (let i = 0; i < extraConditions.length; i += 1) {
+    params.push(extraParams[i]);
+    conditions.push(extraConditions[i](params.length));
+  }
+
+  const whereSql = conditions.join(' AND ');
+  const offset = getPaginationOffset(page, limit);
+  const limitParamIdx = params.length + 1;
+  const offsetParamIdx = params.length + 2;
+
+  const res = await pool.query(
+    `WITH owned AS (
+       ${ownedCteSql}
+     ),
+     total AS (
+       SELECT COUNT(*)::int AS total_count
+       FROM ${table} ${alias}
+       WHERE ${whereSql}
+     ),
+     page_rows AS (
+       SELECT ${pageColumns}
+       FROM ${table} ${alias}
+       WHERE ${whereSql}
+       ORDER BY ${orderBySql}
+       LIMIT $${limitParamIdx} OFFSET $${offsetParamIdx}
+     )
+     SELECT o.ok AS _child_owned,
+            t.total_count AS _total_count,
+            ${outerColumns}
+     FROM owned o
+     CROSS JOIN total t
+     LEFT JOIN page_rows p ON true
+     ${outerJoinSql}
+     ORDER BY ${outerOrderBySql}`,
+    [...params, limit, offset]
+  );
+
+  const firstRow = res.rows[0];
+  if (childId && !firstRow?._child_owned) {
+    throw new AppError(404, 'CHILD_NOT_FOUND', 'Không tìm thấy hồ sơ trẻ.');
+  }
+
+  const total = firstRow?._total_count ?? 0;
+  const data = [];
+  for (const row of res.rows) {
+    if (row.id === null || row.id === undefined) continue;
+    const { _child_owned: _co, _total_count: _tc, ...record } = row;
+    data.push(normalizeIds(record, idFields));
+  }
+
+  return {
+    data,
+    pagination: buildPagination({ page, limit, total }),
   };
 }
 
@@ -93,7 +198,10 @@ export async function fetchUsageForChildDates(pool, { entries = [], includePacka
             u.source,
             u.date::text AS date,
             ${metricSelect}
-     FROM unnest($1::bigint[], $2::text[], $3::date[]) AS t(child_id, source, target_date)
+     FROM (
+       SELECT DISTINCT child_id, source, target_date
+       FROM unnest($1::bigint[], $2::text[], $3::date[]) AS raw(child_id, source, target_date)
+     ) AS t
      JOIN app_usage_daily u
        ON u.child_id = t.child_id
       AND u.source = t.source

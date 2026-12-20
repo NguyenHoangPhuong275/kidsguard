@@ -1,9 +1,9 @@
 import { useId } from 'react';
 import '../../styles/components/radial-quota-ring.css';
+import { WARN_RATIO_THRESHOLD } from '../../utils/format.js';
 
 const GRADIENT_STOPS = {
   cobalt: ['#2563eb', '#4f46e5'],
-  emerald: ['#10b981', '#059669'],
   warn: ['#f59e0b', '#d97706'],
   danger: ['#fb7185', '#e11d48'],
 };
@@ -18,17 +18,15 @@ function getStrokeWidth(size) {
 function getSizeClass(size) {
   if (size <= 58) return 'kds-ring--sm';
   if (size <= 68) return 'kds-ring--md';
-  if (size <= 84) return 'kds-ring--lg';
-  return 'kds-ring--xl';
+  return 'kds-ring--lg';
 }
 
 export function RadialQuotaRing({
   size = 76,
   percent = 0,
   hasLimit = true,
-  overLimit = false,
-  warn = false,
-  tone = 'cobalt',
+  overLimit = undefined,
+  warn = undefined,
   ariaLabel = '',
   className = '',
 }) {
@@ -42,8 +40,11 @@ export function RadialQuotaRing({
   const circumference = 2 * Math.PI * radius;
 
   const safePercent = hasLimit ? Math.max(0, Math.round(Number(percent) || 0)) : 0;
-  const isOver = hasLimit && (Boolean(overLimit) || safePercent > 100);
-  const isWarn = hasLimit && !isOver && (Boolean(warn) || safePercent >= 85);
+  const isOver = hasLimit && (overLimit !== undefined ? Boolean(overLimit) : safePercent > 100);
+  const isWarn =
+    hasLimit &&
+    !isOver &&
+    (warn !== undefined ? Boolean(warn) : safePercent >= WARN_RATIO_THRESHOLD * 100);
 
   const visualRatio = hasLimit
     ? safePercent > 0
@@ -52,7 +53,7 @@ export function RadialQuotaRing({
     : 0;
   const dashOffset = circumference * (1 - visualRatio);
 
-  const variantKey = isOver ? 'danger' : isWarn ? 'warn' : tone === 'emerald' ? 'emerald' : 'cobalt';
+  const variantKey = isOver ? 'danger' : isWarn ? 'warn' : 'cobalt';
   const [startColor, endColor] = GRADIENT_STOPS[variantKey];
   const toneClass = !hasLimit
     ? 'kds-ring--muted'
@@ -60,7 +61,7 @@ export function RadialQuotaRing({
       ? 'kds-ring--danger'
       : isWarn
         ? 'kds-ring--warn'
-        : 'kds-ring--ok';
+        : '';
 
   const compactText = hasLimit && safePercent >= 100 && safeSize <= 60;
   const accessibilityProps = ariaLabel
@@ -69,7 +70,9 @@ export function RadialQuotaRing({
 
   return (
     <div
-      className={`kds-ring ${getSizeClass(safeSize)} ${toneClass} ${className}`.trim()}
+      className={['kds-ring', getSizeClass(safeSize), toneClass, className]
+        .filter(Boolean)
+        .join(' ')}
       style={{
         width: `${safeSize}px`,
         height: `${safeSize}px`,

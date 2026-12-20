@@ -26,3 +26,4 @@
 - [[audits/2026-12-20-header-and-semantics-audit]]
 - [[audits/2026-12-20-v5-header-copy-motion-audit]]
 - [[audits/2026-12-20-v6-bento-glass-redesign-audit]]
+- [[audits/2026-12-21-deep-code-optimization-audit]]

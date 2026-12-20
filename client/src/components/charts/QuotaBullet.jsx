@@ -1,7 +1,6 @@
 import '../../styles/components/quota-bullet.css';
-import { formatDuration } from '../../utils/format.js';
+import { computeQuotaMetrics, formatDuration } from '../../utils/format.js';
 
-const WARN_RATIO_THRESHOLD = 0.85;
 const UNLIMITED_REF_SECONDS = 4 * 3600;
 
 export function QuotaBullet({
@@ -11,8 +10,16 @@ export function QuotaBullet({
   className = '',
 }) {
   const safeUsed = Math.max(0, Number(usedSeconds) || 0);
+  const {
+    hasLimit,
+    limitSeconds: limitSec,
+    ratio,
+    percent: rawPercent,
+    isOver,
+    isWarn,
+  } = computeQuotaMetrics(safeUsed, limitMinutes);
 
-  if (!limitMinutes || limitMinutes <= 0) {
+  if (!hasLimit) {
     const unlimitedPct =
       safeUsed > 0
         ? Math.min(78, Math.max(7, Math.round((safeUsed / UNLIMITED_REF_SECONDS) * 100)))
@@ -41,9 +48,6 @@ export function QuotaBullet({
     );
   }
 
-  const limitSec = limitMinutes * 60;
-  const ratio = safeUsed / limitSec;
-  const rawPercent = Math.round(ratio * 100);
   const clampedPercent = Math.min(100, Math.max(0, rawPercent));
   const safeScale =
     scaleMaxRatio !== null && scaleMaxRatio !== undefined && Number(scaleMaxRatio) > 0
@@ -53,8 +57,7 @@ export function QuotaBullet({
 
   const limitPct = Math.max(2, Math.min(99, (1 / domainMax) * 100));
   const usedPct = Math.max(0, Math.min(100, (ratio / domainMax) * 100));
-  const isOver = ratio > 1;
-  const baseTone = ratio >= WARN_RATIO_THRESHOLD && ratio <= 1 ? 'warn' : 'base';
+  const baseTone = isWarn ? 'warn' : 'base';
 
   const basePct = isOver ? limitPct : usedPct;
   const excessPct = isOver ? Math.max(0.5, usedPct - limitPct) : 0;

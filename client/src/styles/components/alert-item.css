@@ -34,7 +34,7 @@
 }
 
 .kds-alert-item--unread {
-  background-color: #f8fbff;
+  background-color: var(--kds-unread-bg);
 }
 
 .kds-alert-item--unread::before,

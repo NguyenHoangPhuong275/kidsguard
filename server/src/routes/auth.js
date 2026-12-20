@@ -57,7 +57,7 @@ export function registerAuthRoutes(app, { db, config, googleOAuth, guards }) {
 
   app.post(
     '/api/auth/logout',
-    { preHandler: guards.requireAuthenticatedMutation },
+    { onRequest: guards.requireAuthenticatedMutation },
     async (request, reply) => {
       await revokeSession(db, request.auth.sessionId);
       clearSessionCookie(reply, config);
@@ -65,7 +65,7 @@ export function registerAuthRoutes(app, { db, config, googleOAuth, guards }) {
     }
   );
 
-  app.get('/api/me', { preHandler: guards.requireAuth }, async (request) => ({
+  app.get('/api/me', { onRequest: guards.requireAuth }, async (request) => ({
     parent: request.auth.parent,
     csrf_token: request.auth.csrfToken,
   }));
@@ -73,7 +73,7 @@ export function registerAuthRoutes(app, { db, config, googleOAuth, guards }) {
   app.patch(
     '/api/me',
     {
-      preHandler: guards.requireAuthenticatedMutation,
+      onRequest: guards.requireAuthenticatedMutation,
       schema: { body: updateMeBodySchema },
     },
     async (request) => {
@@ -87,13 +87,13 @@ export function registerAuthRoutes(app, { db, config, googleOAuth, guards }) {
 
   app.delete(
     '/api/me/demo-data',
-    { preHandler: guards.requireAuthenticatedMutation },
+    { onRequest: guards.requireAuthenticatedMutation },
     async (request) => deleteDemoDataForParent(db, { parentId: request.auth.parent.id })
   );
 
   app.delete(
     '/api/me',
-    { preHandler: guards.requireAuthenticatedMutation },
+    { onRequest: guards.requireAuthenticatedMutation },
     async (request, reply) => {
       await deleteParentAccount(db, request.auth.parent.id);
       clearSessionCookie(reply, config);

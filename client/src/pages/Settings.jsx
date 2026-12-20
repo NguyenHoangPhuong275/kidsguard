@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, formatApiError } from '../api/client.js';
+import { PageHeader } from '../components/layout/PageHeader.jsx';
 import { Badge } from '../components/ui/Badge.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.jsx';
@@ -48,9 +49,13 @@ export function Settings({
   const derivedDemoCount = Array.isArray(childrenList)
     ? childrenList.filter((c) => c.is_demo).length
     : null;
-  if (derivedDemoCount !== null && derivedDemoCount > 0 && demoCleared) {
-    setDemoCleared(false);
-  }
+
+  useEffect(() => {
+    if (derivedDemoCount === 0 && demoCleared) {
+      setDemoCleared(false);
+    }
+  }, [derivedDemoCount, demoCleared]);
+
   const noDemoData = demoCleared || derivedDemoCount === 0;
 
   function handleNameChange(nextVal) {
@@ -96,7 +101,6 @@ export function Settings({
       const res = await api.deleteDemoData();
       const deletedCount = res.deleted_children_count ?? 0;
       const doneText = `Đã xóa ${deletedCount} hồ sơ mẫu (Demo).`;
-      setDeletingDemo(false);
       setConfirmDemoOpen(false);
       setDemoCleared(true);
       setStatusMsg(doneText);
@@ -127,14 +131,11 @@ export function Settings({
 
   return (
     <div className="kds-settings">
-      <div className="kds-page-header kds-settings__header">
-        <div>
-          <h1 className="kds-page-header__title">Cài đặt</h1>
-          <p className="kds-page-header__subtitle">
-            Múi giờ gia đình, dữ liệu mẫu và quyền riêng tư.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Cài đặt"
+        subtitle="Múi giờ gia đình, dữ liệu mẫu và quyền riêng tư."
+        className="kds-settings__header"
+      />
 
       {statusMsg && (
         <div className="kds-banner kds-banner--ok" role="status">
@@ -148,9 +149,15 @@ export function Settings({
 
       <div className="kds-settings__grid">
         {/* 1. Parent Account Bento Card */}
-        <section className="kds-settings__card kds-settings__card--wide" aria-labelledby="kds-set-acc-title">
+        <section
+          className="kds-settings__card kds-settings__card--wide"
+          aria-labelledby="kds-set-acc-title"
+        >
           <header className="kds-settings__card-head">
-            <span className="kds-settings__icon-box kds-settings__icon-box--accent" aria-hidden="true">
+            <span
+              className="kds-settings__icon-box kds-settings__icon-box--accent"
+              aria-hidden="true"
+            >
               <Icon name="settings" size={17} />
             </span>
             <div className="kds-settings__card-heading">
@@ -215,7 +222,10 @@ export function Settings({
         {/* 2. Android Device Pairing Bento Card */}
         <section className="kds-settings__card" aria-labelledby="kds-set-pair-title">
           <header className="kds-settings__card-head">
-            <span className="kds-settings__icon-box kds-settings__icon-box--accent" aria-hidden="true">
+            <span
+              className="kds-settings__icon-box kds-settings__icon-box--accent"
+              aria-hidden="true"
+            >
               <Icon name="smartphone" size={17} />
             </span>
             <div className="kds-settings__card-heading">
@@ -244,7 +254,10 @@ export function Settings({
         {/* 3. Demo Data Cleanup Bento Card */}
         <section className="kds-settings__card" aria-labelledby="kds-set-demo-title">
           <header className="kds-settings__card-head">
-            <span className="kds-settings__icon-box kds-settings__icon-box--warn" aria-hidden="true">
+            <span
+              className="kds-settings__icon-box kds-settings__icon-box--warn"
+              aria-hidden="true"
+            >
               <Icon name="sparkles" size={17} />
             </span>
             <div className="kds-settings__card-heading">

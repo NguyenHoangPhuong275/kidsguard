@@ -33,28 +33,24 @@ export function ToastProvider({ children }) {
     timersRef.current.delete(id);
   }, []);
 
-  const dismissToast = useCallback(
-    (id) => {
-      const existing = timersRef.current.get(id) || {};
-      if (existing.autoTimer) {
-        window.clearTimeout(existing.autoTimer);
-        existing.autoTimer = null;
-      }
-      if (existing.exitTimer) return;
+  const dismissToast = useCallback((id) => {
+    if (!timersRef.current.has(id)) return;
+    const existing = timersRef.current.get(id);
+    if (existing.exitTimer) return;
+    if (existing.autoTimer) {
+      window.clearTimeout(existing.autoTimer);
+      existing.autoTimer = null;
+    }
 
-      setToasts((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, closing: true } : item))
-      );
+    setToasts((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, closing: true } : item))
+    );
 
-      existing.exitTimer = window.setTimeout(() => {
-        timersRef.current.delete(id);
-        setToasts((prev) => prev.filter((item) => item.id !== id));
-      }, EXIT_DURATION_MS);
-
-      timersRef.current.set(id, existing);
-    },
-    []
-  );
+    existing.exitTimer = window.setTimeout(() => {
+      timersRef.current.delete(id);
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, EXIT_DURATION_MS);
+  }, []);
 
   const showToast = useCallback(
     (message, tone = 'success') => {
@@ -71,26 +67,27 @@ export function ToastProvider({ children }) {
       idCounterRef.current += 1;
       const id = idCounterRef.current;
 
-      setToasts((prev) => {
-        const next = [...prev, { id, message: text, tone: normalizedTone, closing: false }];
-        if (next.length > MAX_VISIBLE_TOASTS) {
-          const overflow = next.slice(0, next.length - MAX_VISIBLE_TOASTS);
-          for (const stale of overflow) {
-            clearTimersFor(stale.id);
-          }
-          return next.slice(-MAX_VISIBLE_TOASTS);
-        }
-        return next;
-      });
-
       const autoTimer = window.setTimeout(() => {
         dismissToast(id);
       }, DEFAULT_DURATION_MS);
-
       timersRef.current.set(id, { autoTimer, exitTimer: null });
+
+      setToasts((prev) => {
+        const next = [...prev, { id, message: text, tone: normalizedTone, closing: false }];
+        return next.length > MAX_VISIBLE_TOASTS ? next.slice(-MAX_VISIBLE_TOASTS) : next;
+      });
     },
-    [clearTimersFor, dismissToast]
+    [dismissToast]
   );
+
+  useEffect(() => {
+    const activeIds = new Set(toasts.map((item) => item.id));
+    for (const id of Array.from(timersRef.current.keys())) {
+      if (!activeIds.has(id)) {
+        clearTimersFor(id);
+      }
+    }
+  }, [toasts, clearTimersFor]);
 
   useEffect(() => {
     const map = timersRef.current;

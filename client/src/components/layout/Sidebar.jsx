@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
+import { useFocusTrapAndScrollLock } from '../../hooks/useFocusTrapAndScrollLock.js';
 import '../../styles/components/sidebar.css';
+import { partitionChildrenByDemo } from '../../utils/format.js';
 import { Avatar } from '../ui/Avatar.jsx';
 import { BrandMark } from '../ui/BrandMark.jsx';
 import { Button } from '../ui/Button.jsx';
@@ -28,8 +30,10 @@ export function Sidebar({
   const asideRef = useRef(null);
   const navRef = useRef(null);
   const onCloseMobileRef = useRef(onCloseMobile);
+  const mobileOpenRef = useRef(Boolean(mobileOpen));
 
   const [isDesktop, setIsDesktop] = useState(getInitialIsDesktop);
+  const isDesktopRef = useRef(isDesktop);
   const [indicator, setIndicator] = useState({ top: 0, height: 0 });
   const [animated, setAnimated] = useState(false);
 
@@ -38,35 +42,38 @@ export function Sidebar({
   const snapRafRef = useRef(null);
   const measureRef = useRef(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onCloseMobileRef.current = onCloseMobile;
-  }, [onCloseMobile]);
+    mobileOpenRef.current = Boolean(mobileOpen);
+    isDesktopRef.current = isDesktop;
+  }, [onCloseMobile, mobileOpen, isDesktop]);
 
-  // Auto-close mobile drawer whenever viewport crosses > 1040px (Bug #5)
+  // Auto-close mobile drawer whenever viewport crosses above 1040px
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
       return undefined;
     }
     const mql = window.matchMedia(DESKTOP_MEDIA_QUERY);
-    const handleChange = (event) => {
-      setIsDesktop(event.matches);
-      if (event.matches) {
+
+    const syncViewport = (matches) => {
+      const wasDesktop = isDesktopRef.current;
+      isDesktopRef.current = matches;
+      if (wasDesktop !== matches) {
+        setIsDesktop(matches);
+      }
+      if (matches && mobileOpenRef.current) {
         onCloseMobileRef.current?.();
       }
     };
 
+    const handleChange = (event) => syncViewport(event.matches);
     const handleResize = () => {
-      const desktop = mql.matches;
-      setIsDesktop(desktop);
-      if (desktop) {
-        onCloseMobileRef.current?.();
+      if (mql.matches !== isDesktopRef.current || (mql.matches && mobileOpenRef.current)) {
+        syncViewport(mql.matches);
       }
     };
 
-    setIsDesktop(mql.matches);
-    if (mql.matches && mobileOpen) {
-      onCloseMobileRef.current?.();
-    }
+    syncViewport(mql.matches);
 
     window.addEventListener('resize', handleResize);
     if (typeof mql.addEventListener === 'function') {
@@ -81,108 +88,26 @@ export function Sidebar({
       window.removeEventListener('resize', handleResize);
       mql.removeListener(handleChange);
     };
-  }, [mobileOpen]);
+  }, []);
 
   const isDrawerOpen = !isDesktop && Boolean(mobileOpen);
   const isDrawerClosed = !isDesktop && !mobileOpen;
 
-  // Keep closed mobile drawer strictly non-focusable via inert (Bug #5)
-  useEffect(() => {
-    const el = asideRef.current;
-    if (!el) return;
-    el.inert = isDrawerClosed;
-  }, [isDrawerClosed]);
+  const shouldRestoreDrawerFocus = useCallback(
+    () =>
+      typeof window.matchMedia !== 'function' ||
+      !window.matchMedia(DESKTOP_MEDIA_QUERY).matches,
+    []
+  );
 
-  // Safe scroll-lock with scrollbar-width compensation + Tab focus trap (Bugs #1, #5)
-  useEffect(() => {
-    if (!isDrawerOpen) return undefined;
-
-    const previousFocus = document.activeElement;
-    const openedViaKeyboard = Boolean(
-      previousFocus &&
-        typeof previousFocus.matches === 'function' &&
-        previousFocus.matches(':focus-visible')
-    );
-    const previousOverflow = document.body.style.overflow;
-    const previousPaddingRight = document.body.style.paddingRight;
-
-    const scrollbarWidth = Math.max(
-      0,
-      window.innerWidth - document.documentElement.clientWidth
-    );
-    document.body.style.overflow = 'hidden';
-    if (scrollbarWidth > 0) {
-      const computedPad =
-        Number.parseFloat(window.getComputedStyle(document.body).paddingRight) || 0;
-      document.body.style.paddingRight = `${computedPad + scrollbarWidth}px`;
-    }
-
-    asideRef.current?.focus();
-
-    const getFocusableNodes = () => {
-      const container = asideRef.current;
-      if (!container) return [];
-      const candidates = container.querySelectorAll(
-        'a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
-      );
-      return Array.from(candidates).filter((node) => {
-        const style = window.getComputedStyle(node);
-        return style.display !== 'none' && style.visibility !== 'hidden';
-      });
-    };
-
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onCloseMobileRef.current?.();
-        return;
-      }
-
-      if (event.key === 'Tab') {
-        const container = asideRef.current;
-        if (!container) return;
-        const nodes = getFocusableNodes();
-        if (nodes.length === 0) {
-          event.preventDefault();
-          container.focus();
-          return;
-        }
-        const first = nodes[0];
-        const last = nodes[nodes.length - 1];
-        const active = document.activeElement;
-
-        if (event.shiftKey) {
-          if (active === first || active === container || !container.contains(active)) {
-            event.preventDefault();
-            last.focus();
-          }
-        } else if (active === last || !container.contains(active)) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
-      document.body.style.paddingRight = previousPaddingRight;
-      const stillMobile =
-        typeof window.matchMedia !== 'function' ||
-        !window.matchMedia(DESKTOP_MEDIA_QUERY).matches;
-      if (
-        openedViaKeyboard &&
-        stillMobile &&
-        previousFocus &&
-        previousFocus.isConnected &&
-        typeof previousFocus.focus === 'function'
-      ) {
-        previousFocus.focus();
-      }
-    };
-  }, [isDrawerOpen]);
+  // Lock body scroll with scrollbar-width compensation and trap Tab/Escape inside open mobile drawer
+  useFocusTrapAndScrollLock({
+    active: isDrawerOpen,
+    containerRef: asideRef,
+    onEscape: onCloseMobile,
+    shouldRestoreFocus: shouldRestoreDrawerFocus,
+    preventEscapeDefault: true,
+  });
 
   const measureIndicator = useCallback(({ snap = false } = {}) => {
     const nav = navRef.current;
@@ -224,10 +149,9 @@ export function Sidebar({
     );
   }, []);
 
-  measureRef.current = measureIndicator;
-
-  // Measure vertical sliding pill indicator via getBoundingClientRect() delta (Bug #13)
+  // Measure vertical sliding pill indicator via getBoundingClientRect() delta for DPI-accurate geometry
   useLayoutEffect(() => {
+    measureRef.current = measureIndicator;
     const layoutKey = `${isDesktop}-${isDrawerOpen}`;
     const shouldSnap = !hasMeasuredRef.current || prevLayoutKeyRef.current !== layoutKey;
     prevLayoutKeyRef.current = layoutKey;
@@ -274,14 +198,8 @@ export function Sidebar({
   }, []);
 
   const quickChildren = useMemo(() => {
-    const real = [];
-    const demo = [];
-    for (const child of childrenList || []) {
-      if (!child) continue;
-      if (child.is_demo) demo.push(child);
-      else real.push(child);
-    }
-    return [...real, ...demo].slice(0, 5);
+    const { realChildren, demoChildren } = partitionChildrenByDemo(childrenList);
+    return [...realChildren, ...demoChildren].slice(0, 5);
   }, [childrenList]);
 
   const handleLogoutClick = () => {
@@ -310,6 +228,7 @@ export function Sidebar({
         aria-modal={isDrawerOpen ? 'true' : undefined}
         aria-label={isDrawerOpen ? 'Menu điều hướng' : undefined}
         aria-hidden={isDrawerClosed || undefined}
+        inert={isDrawerClosed}
         className={`kds-sidebar ${isDrawerOpen ? 'kds-sidebar--open' : ''}`.trim()}
       >
         <div className="kds-sidebar__brand">

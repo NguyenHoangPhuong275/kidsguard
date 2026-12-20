@@ -38,7 +38,6 @@ a:hover {
 
 button,
 input,
-select,
 textarea {
   font: inherit;
   color: inherit;
@@ -88,18 +87,6 @@ b {
 .kds-mono {
   font-family: var(--kds-font-mono);
   font-variant-numeric: tabular-nums;
-}
-
-.kds-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
 }
 
 .kds-app-loading {
@@ -183,46 +170,6 @@ b {
 .kds-page-stage {
   animation: kds-page-enter 180ms var(--kds-ease-out) backwards;
   min-width: 0;
-}
-
-.kds-page-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--kds-space-4);
-  margin-bottom: var(--kds-space-6);
-}
-
-.kds-page-header__title {
-  font-size: 24px;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.025em;
-  color: var(--kds-ink);
-}
-
-.kds-page-header__subtitle {
-  margin-top: 6px;
-  color: var(--kds-ink-3);
-  font-size: 13px;
-  max-width: 64ch;
-}
-
-.kds-page-header__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--kds-space-2);
-  max-width: 100%;
-}
-
-.kds-section-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--kds-space-3);
 }
 
 .kds-section-head__left {
@@ -474,9 +421,14 @@ b {
   *,
   *::before,
   *::after {
+    scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
+  }
+
+  .kds-banner[role="status"]:not(.kds-banner--ok)::before {
+    animation: none !important;
   }
 }

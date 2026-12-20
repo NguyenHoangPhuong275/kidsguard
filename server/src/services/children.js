@@ -8,6 +8,7 @@ import {
 } from '../lib/db-helpers.js';
 import { AppError } from '../lib/errors.js';
 import { formatDateInTimeZone, isValidTimeZone } from '../lib/timezone.js';
+import { hasNullByte, isValidHttpUrl } from '../lib/validation.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -16,15 +17,6 @@ function normalizeNullableString(val) {
   if (val === null) return null;
   const trimmed = String(val).trim();
   return trimmed === '' ? null : trimmed;
-}
-
-function isValidHttpUrl(raw) {
-  try {
-    const u = new URL(raw);
-    return u.protocol === 'http:' || u.protocol === 'https:';
-  } catch {
-    return false;
-  }
 }
 
 function formatChildRow(row) {
@@ -37,13 +29,17 @@ export function validateChildInput(input, { isUpdate = false } = {}) {
 
   if (!isUpdate || input.display_name !== undefined) {
     const name = typeof input.display_name === 'string' ? input.display_name.trim() : '';
-    if (!name || name.length > 80) {
-      details.push({ field: 'display_name', message: 'Tên trẻ phải từ 1 đến 80 ký tự.' });
+    if (!name || name.length > 80 || hasNullByte(input.display_name)) {
+      details.push({ field: 'display_name', message: 'Tên trẻ phải từ 1 đến 80 ký tự hợp lệ.' });
     }
   }
 
   if (input.google_email !== undefined && input.google_email !== null && input.google_email !== '') {
-    if (typeof input.google_email !== 'string' || !EMAIL_RE.test(input.google_email.trim())) {
+    if (
+      typeof input.google_email !== 'string' ||
+      hasNullByte(input.google_email) ||
+      !EMAIL_RE.test(input.google_email.trim())
+    ) {
       details.push({ field: 'google_email', message: 'Email Google nhận diện không hợp lệ.' });
     }
   }
@@ -62,13 +58,21 @@ export function validateChildInput(input, { isUpdate = false } = {}) {
   }
 
   if (input.timezone !== undefined && input.timezone !== null && input.timezone !== '') {
-    if (!isValidTimeZone(input.timezone.trim())) {
+    if (
+      typeof input.timezone !== 'string' ||
+      hasNullByte(input.timezone) ||
+      !isValidTimeZone(input.timezone.trim())
+    ) {
       details.push({ field: 'timezone', message: 'Múi giờ IANA không hợp lệ.' });
     }
   }
 
   if (input.avatar_url !== undefined && input.avatar_url !== null && input.avatar_url !== '') {
-    if (!isValidHttpUrl(input.avatar_url.trim())) {
+    if (
+      typeof input.avatar_url !== 'string' ||
+      hasNullByte(input.avatar_url) ||
+      !isValidHttpUrl(input.avatar_url.trim())
+    ) {
       details.push({ field: 'avatar_url', message: 'avatar_url phải là URL http/https hợp lệ.' });
     }
   }
@@ -158,51 +162,78 @@ export async function getChildDetail(pool, { parentId, childId, parentTimezone, 
   const effectiveTimezone = child.timezone || parentTimezone;
   const today = formatDateInTimeZone(now, effectiveTimezone);
 
-  const [devicesRes, rulesRes, statsRes] = await Promise.all([
-    pool.query(
-      `SELECT id, child_id, name, platform, os_version, agent_version,
-              battery_level, is_charging, is_demo, status, last_seen_at, created_at
-       FROM devices
-       WHERE child_id = $1
-       ORDER BY created_at ASC, id ASC`,
-      [child.id]
-    ),
-    pool.query(
-      `SELECT id, child_id, type, target_package, config, enabled, created_at, updated_at
-       FROM rules
-       WHERE child_id = $1
-       ORDER BY created_at ASC, id ASC`,
-      [child.id]
-    ),
-    pool.query(
-      `SELECT
-         COALESCE(u.total_seconds, 0)::bigint AS total_seconds,
-         COALESCE(u.total_launches, 0)::int AS total_launches,
+  const detailRes = await pool.query(
+    `SELECT
+       COALESCE(u.total_seconds, 0)::bigint AS total_seconds,
+       COALESCE(u.total_launches, 0)::int AS total_launches,
+       (
+         SELECT COUNT(*)::int
+         FROM alerts
+         WHERE parent_id = $4 AND child_id = $1 AND is_read = false
+       ) AS unread_count,
+       COALESCE(
          (
-           SELECT COUNT(*)::int
-           FROM alerts
-           WHERE parent_id = $4 AND child_id = $1 AND is_read = false
-         ) AS unread_count
-       FROM (
-         SELECT SUM(foreground_seconds) AS total_seconds,
-                SUM(launch_count) AS total_launches
-         FROM app_usage_daily
-         WHERE child_id = $1 AND source = $2 AND date = $3::date
-       ) u`,
-      [child.id, child.primary_source, today, parentId]
-    ),
-  ]);
+           SELECT json_agg(
+             json_build_object(
+               'id', d.id::text,
+               'child_id', d.child_id::text,
+               'name', d.name,
+               'platform', d.platform,
+               'os_version', d.os_version,
+               'agent_version', d.agent_version,
+               'battery_level', d.battery_level,
+               'is_charging', d.is_charging,
+               'is_demo', d.is_demo,
+               'status', d.status,
+               'last_seen_at', to_char(d.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+               'created_at', to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+             )
+             ORDER BY d.created_at ASC, d.id ASC
+           )
+           FROM devices d
+           WHERE d.child_id = $1
+         ),
+         '[]'::json
+       ) AS devices,
+       COALESCE(
+         (
+           SELECT json_agg(
+             json_build_object(
+               'id', r.id::text,
+               'child_id', r.child_id::text,
+               'type', r.type,
+               'target_package', r.target_package,
+               'config', r.config,
+               'enabled', r.enabled,
+               'created_at', to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+               'updated_at', to_char(r.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+             )
+             ORDER BY r.created_at ASC, r.id ASC
+           )
+           FROM rules r
+           WHERE r.child_id = $1
+         ),
+         '[]'::json
+       ) AS rules
+     FROM (
+       SELECT SUM(foreground_seconds) AS total_seconds,
+              SUM(launch_count) AS total_launches
+       FROM app_usage_daily
+       WHERE child_id = $1 AND source = $2 AND date = $3::date
+     ) u`,
+    [child.id, child.primary_source, today, parentId]
+  );
 
-  const stats = statsRes.rows[0];
+  const detail = detailRes.rows[0];
   return {
     ...formatChildRow(child),
     effective_timezone: effectiveTimezone,
     today_date: today,
-    today_foreground_seconds: Number(stats?.total_seconds || 0),
-    today_launches: Number(stats?.total_launches || 0),
-    unread_alerts_count: Number(stats?.unread_count || 0),
-    devices: devicesRes.rows.map((d) => normalizeIds(d, ['id', 'child_id'])),
-    rules: rulesRes.rows.map((r) => normalizeIds(r, ['id', 'child_id'])),
+    today_foreground_seconds: Number(detail?.total_seconds || 0),
+    today_launches: Number(detail?.total_launches || 0),
+    unread_alerts_count: Number(detail?.unread_count || 0),
+    devices: Array.isArray(detail?.devices) ? detail.devices : [],
+    rules: Array.isArray(detail?.rules) ? detail.rules : [],
   };
 }
 

@@ -5,7 +5,7 @@ export function registerAuditRoutes(app, { db, guards }) {
   app.get(
     '/api/audit-logs',
     {
-      preHandler: guards.requireAuth,
+      onRequest: guards.requireAuth,
       schema: { querystring: listAuditLogsQuerySchema },
     },
     async (request) => {

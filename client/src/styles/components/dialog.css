@@ -122,7 +122,7 @@
   background-color: var(--kds-subtle-band);
 }
 
-@media (max-width: 600px) {
+@media (max-width: 640px) {
   .kds-dialog__header {
     padding: var(--kds-space-3) var(--kds-space-3) var(--kds-space-3) var(--kds-space-4);
   }

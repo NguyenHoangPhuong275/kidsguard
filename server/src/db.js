@@ -2,14 +2,17 @@ import pg from 'pg';
 
 const { Pool } = pg;
 
-export function createDbPool(databaseUrl, { onError, max = 10 } = {}) {
+export function createDbPool(
+  databaseUrl,
+  { onError, max = 10, statementTimeout = 10_000, queryTimeout = 15_000 } = {}
+) {
   const pool = new Pool({
     connectionString: databaseUrl,
     max,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
-    statement_timeout: 10_000,
-    query_timeout: 15_000,
+    statement_timeout: statementTimeout,
+    query_timeout: queryTimeout,
     keepAlive: true,
     keepAliveInitialDelayMillis: 10_000,
     application_name: 'kidsguard-api',
@@ -30,19 +33,38 @@ export function createDbPool(databaseUrl, { onError, max = 10 } = {}) {
 export async function withTransaction(pool, fn) {
   const client = await pool.connect();
   let destroyClient = false;
+  let txStarted = false;
+  const onClientError = () => {
+    destroyClient = true;
+  };
+  client.on?.('error', onClientError);
+
   try {
-    await client.query('BEGIN');
+    try {
+      await client.query('BEGIN');
+      txStarted = true;
+    } catch (beginErr) {
+      destroyClient = true;
+      throw beginErr;
+    }
     const result = await fn(client);
     await client.query('COMMIT');
     return result;
   } catch (err) {
-    try {
-      await client.query('ROLLBACK');
-    } catch {
-      destroyClient = true;
+    if (txStarted && !destroyClient) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        destroyClient = true;
+      }
     }
     throw err;
   } finally {
+    if (typeof client.off === 'function') {
+      client.off('error', onClientError);
+    } else {
+      client.removeListener?.('error', onClientError);
+    }
     client.release(destroyClient);
   }
 }

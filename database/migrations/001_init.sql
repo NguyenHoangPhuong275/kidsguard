@@ -109,6 +109,7 @@ CREATE TABLE app_usage_daily (
 
 CREATE INDEX app_usage_daily_device_child_idx ON app_usage_daily (device_id, child_id);
 CREATE INDEX app_usage_daily_child_source_date_idx ON app_usage_daily (child_id, source, date DESC);
+CREATE INDEX app_usage_daily_date_idx ON app_usage_daily (date);
 
 CREATE TABLE rules (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -128,7 +129,6 @@ CREATE TABLE rules (
 );
 
 CREATE INDEX rules_child_enabled_idx ON rules (child_id, enabled);
-CREATE INDEX rules_child_type_idx ON rules (child_id, type);
 CREATE INDEX rules_updated_by_idx ON rules (updated_by);
 CREATE UNIQUE INDEX rules_active_daily_limit_idx ON rules (child_id) WHERE type = 'daily_limit' AND enabled;
 CREATE UNIQUE INDEX rules_active_app_rule_idx ON rules (child_id, type, target_package)
@@ -163,9 +163,8 @@ CREATE TABLE alerts (
 );
 
 CREATE UNIQUE INDEX alerts_dedupe_key_idx ON alerts (dedupe_key) WHERE dedupe_key IS NOT NULL;
-CREATE INDEX alerts_parent_read_created_idx ON alerts (parent_id, is_read, created_at DESC, id DESC);
+CREATE INDEX alerts_parent_read_created_idx ON alerts (parent_id, is_read, created_at DESC, id DESC) INCLUDE (child_id);
 CREATE INDEX alerts_parent_child_read_created_idx ON alerts (parent_id, child_id, is_read, created_at DESC, id DESC);
-CREATE INDEX alerts_child_created_idx ON alerts (child_id, created_at DESC);
 CREATE INDEX alerts_device_id_idx ON alerts (device_id);
 CREATE INDEX alerts_rule_id_idx ON alerts (rule_id);
 
@@ -182,4 +181,4 @@ CREATE TABLE audit_logs (
 );
 
 CREATE INDEX audit_logs_parent_created_idx ON audit_logs (parent_id, created_at DESC, id DESC);
-CREATE INDEX audit_logs_child_created_idx ON audit_logs (child_id, created_at DESC);
+CREATE INDEX audit_logs_child_created_idx ON audit_logs (child_id, created_at DESC, id DESC) WHERE child_id IS NOT NULL;

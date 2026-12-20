@@ -15,7 +15,11 @@ import { buildApp } from '../../server/src/index.js';
 import { runCleanup } from '../../server/src/jobs/cleanup.js';
 import { sha256Hex } from '../../server/src/lib/crypto.js';
 import { runMigrations } from '../../server/src/scripts/migrate.js';
-import { seedDemoForParentIfNeeded } from '../../server/src/services/demo-seed.js';
+import { deleteChild } from '../../server/src/services/children.js';
+import {
+  deleteDemoDataForParent,
+  seedDemoForParentIfNeeded,
+} from '../../server/src/services/demo-seed.js';
 import { startVirtualPostgres } from './helpers/pg-harness.js';
 
 const execFileAsync = promisify(execFile);
@@ -468,6 +472,41 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
       assert.equal(lockSrcRes.statusCode, 200);
       assert.equal(lockSrcRes.json().data.primary_source_locked, true);
 
+      // Happy-path GET /api/children & GET /api/children/:id (including nullable last_seen_at)
+      const listChildrenRes = await app.inject({
+        method: 'GET',
+        url: '/api/children',
+        headers: { cookie: sessionCookieA },
+      });
+      assert.equal(listChildrenRes.statusCode, 200);
+      const listedChildren = listChildrenRes.json().data;
+      assert.equal(listedChildren.length, 3);
+      assert.ok(listedChildren.some((c) => c.id === realChildA.id && c.is_demo === false));
+
+      const demoChildFromList = listedChildren.find((c) => c.is_demo === true);
+      await adminPool.query(
+        `INSERT INTO devices (child_id, name, platform, is_demo, status, last_seen_at)
+         VALUES ($1, 'Null Seen Tab', 'mock', true, 'active', NULL)`,
+        [demoChildFromList.id]
+      );
+      const childDetailRes = await app.inject({
+        method: 'GET',
+        url: `/api/children/${demoChildFromList.id}`,
+        headers: { cookie: sessionCookieA },
+      });
+      assert.equal(childDetailRes.statusCode, 200);
+      const childDetail = childDetailRes.json().data;
+      assert.equal(childDetail.id, demoChildFromList.id);
+      assert.ok(childDetail.devices.length >= 2);
+      assert.ok(childDetail.devices.some((d) => d.name === 'Null Seen Tab' && d.last_seen_at === null));
+      assert.ok(
+        childDetail.devices.some(
+          (d) => d.last_seen_at !== null && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(d.last_seen_at)
+        )
+      );
+      assert.ok(childDetail.rules.length >= 4);
+      assert.ok(childDetail.today_foreground_seconds > 0);
+
       // --- 6. Overview real vs demo strict separation + usage source isolation ---
       const overviewA = await app.inject({
         method: 'GET',
@@ -514,6 +553,20 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
       });
       assert.equal(appsToday.statusCode, 200);
       assert.ok(appsToday.json().apps.length > 0);
+
+      // Out-of-bounds and invalid calendar date on /apps -> 400 VALIDATION_ERROR
+      const futureApps = await app.inject({
+        method: 'GET',
+        url: `/api/children/${demoChildA.id}/apps?date=2099-01-01`,
+        headers: { cookie: sessionCookieA },
+      });
+      assert.equal(futureApps.statusCode, 400);
+      const badCalApps = await app.inject({
+        method: 'GET',
+        url: '/api/children/999999/apps?date=2026-02-30',
+        headers: { cookie: sessionCookieA },
+      });
+      assert.equal(badCalApps.statusCode, 400);
 
       // --- 7. Rules CRUD: 409 active duplicate, immutable target_package, immediate evaluator & dedupe_key ---
       const dupDaily = await app.inject({
@@ -574,6 +627,22 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
       ).rows;
       assert.equal(robloxAlerts.length, 1);
 
+      // Attempting to create duplicate active app_block on same package -> 409 ACTIVE_APP_RULE_EXISTS
+      const dupAppRule = await app.inject({
+        method: 'POST',
+        url: '/api/rules',
+        headers: { cookie: sessionCookieA, origin: APP_ORIGIN, 'x-csrf-token': csrfA },
+        payload: {
+          child_id: demoChildA.id,
+          type: 'app_block',
+          target_package: 'com.roblox.client',
+          config: {},
+          enabled: true,
+        },
+      });
+      assert.equal(dupAppRule.statusCode, 409);
+      assert.equal(dupAppRule.json().error.code, 'ACTIVE_APP_RULE_EXISTS');
+
       // bedtime/school_time rule emits 0 alerts
       const schoolRule = await app.inject({
         method: 'POST',
@@ -592,14 +661,32 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
       ).rows;
       assert.equal(schoolAlerts.length, 0);
 
-      // --- 8. Alerts pagination, read, bodyless read-all ---
+      // --- 8. Alerts pagination (including empty page > 1), read, scoped & bodyless read-all ---
+      const demoChildA2 = ov.demo_children[1];
+      await adminPool.query(
+        `INSERT INTO alerts (parent_id, child_id, type, severity, message, is_read)
+         VALUES ($1, $2, 'daily_limit_exceeded', 'warning', 'Demo child 2 unread alert', false)`,
+        [parentA.id, demoChildA2.id]
+      );
+
       const alertsList = await app.inject({
         method: 'GET',
         url: '/api/alerts?isRead=false&page=1&limit=20',
         headers: { cookie: sessionCookieA },
       });
       assert.equal(alertsList.statusCode, 200);
-      assert.ok(alertsList.json().data.length >= 1);
+      assert.ok(alertsList.json().data.length >= 2);
+
+      // Empty page > 1 on /api/alerts preserves exact total & pages in 1 query
+      const alertsEmptyPage = await app.inject({
+        method: 'GET',
+        url: '/api/alerts?page=99&limit=20',
+        headers: { cookie: sessionCookieA },
+      });
+      assert.equal(alertsEmptyPage.statusCode, 200);
+      assert.deepEqual(alertsEmptyPage.json().data, []);
+      assert.ok(alertsEmptyPage.json().pagination.total >= 2);
+      assert.ok(alertsEmptyPage.json().pagination.pages >= 1);
 
       const firstAlertId = alertsList.json().data[0].id;
       const readOne = await app.inject({
@@ -610,13 +697,30 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
       assert.equal(readOne.statusCode, 200);
       assert.equal(readOne.json().data.is_read, true);
 
-      // Bodyless POST /api/alerts/read-all succeeds (200)
+      // Scoped POST /api/alerts/read-all { childId } marks ONLY demoChildA's alerts read; demoChildA2 stays unread
+      const readScoped = await app.inject({
+        method: 'POST',
+        url: '/api/alerts/read-all',
+        headers: { cookie: sessionCookieA, origin: APP_ORIGIN, 'x-csrf-token': csrfA },
+        payload: { childId: demoChildA.id },
+      });
+      assert.equal(readScoped.statusCode, 200);
+      const child2UnreadAfterScoped = (
+        await adminPool.query(
+          'SELECT COUNT(*)::int AS cnt FROM alerts WHERE parent_id = $1 AND child_id = $2 AND is_read = false',
+          [parentA.id, demoChildA2.id]
+        )
+      ).rows[0].cnt;
+      assert.ok(child2UnreadAfterScoped >= 1);
+
+      // Bodyless POST /api/alerts/read-all succeeds (200) and clears remaining unread alerts
       const readAll = await app.inject({
         method: 'POST',
         url: '/api/alerts/read-all',
         headers: { cookie: sessionCookieA, origin: APP_ORIGIN, 'x-csrf-token': csrfA },
       });
       assert.equal(readAll.statusCode, 200);
+      assert.ok(readAll.json().updated >= 1);
 
       // --- 9. Full IDOR 404 matrix: Parent B trying to access/mutate Parent A's resources ---
       const idorChecks = [
@@ -646,7 +750,43 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
         assert.equal(res.statusCode, 404, `Expected 404 IDOR for ${req.method} ${req.url}`);
       }
 
-      // --- 10. Audit log ISO dates (never {}) + exact { redacted: true } PII redaction on DELETE child ---
+      // --- 10. DELETE /api/rules/:id (rule.deleted audit + alert rule_id=null), empty audit page > 1, ISO dates & PII redaction ---
+      const robloxAlertId = robloxAlerts[0].id;
+      const delRuleRes = await app.inject({
+        method: 'DELETE',
+        url: `/api/rules/${robloxRule.id}`,
+        headers: { cookie: sessionCookieA, origin: APP_ORIGIN, 'x-csrf-token': csrfA },
+      });
+      assert.equal(delRuleRes.statusCode, 204);
+
+      const alertAfterRuleDel = (
+        await adminPool.query('SELECT child_id, rule_id FROM alerts WHERE id = $1', [robloxAlertId])
+      ).rows[0];
+      assert.equal(String(alertAfterRuleDel.child_id), String(demoChildA.id));
+      assert.equal(alertAfterRuleDel.rule_id, null);
+
+      const ruleDeletedAudit = (
+        await adminPool.query(
+          `SELECT action, child_id, before, after FROM audit_logs
+           WHERE parent_id = $1 AND target_type = 'rule' AND target_id = $2 AND action = 'rule.deleted'`,
+          [parentA.id, robloxRule.id]
+        )
+      ).rows;
+      assert.equal(ruleDeletedAudit.length, 1);
+      assert.equal(String(ruleDeletedAudit[0].child_id), String(demoChildA.id));
+      assert.equal(ruleDeletedAudit[0].after, null);
+
+      // Empty page > 1 on /api/audit-logs returns data: [] with accurate total
+      const auditEmptyPage = await app.inject({
+        method: 'GET',
+        url: '/api/audit-logs?page=99&limit=20',
+        headers: { cookie: sessionCookieA },
+      });
+      assert.equal(auditEmptyPage.statusCode, 200);
+      assert.deepEqual(auditEmptyPage.json().data, []);
+      assert.ok(auditEmptyPage.json().pagination.total >= 3);
+      assert.ok(auditEmptyPage.json().pagination.pages >= 1);
+
       const auditBeforeDelete = await app.inject({
         method: 'GET',
         url: `/api/audit-logs?childId=${realChildA.id}&targetType=child`,
@@ -677,7 +817,7 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
         if (row.after !== null) assert.deepEqual(row.after, { redacted: true });
       }
 
-      // --- 11. Delete demo data & verify no re-seed on re-login ---
+      // --- 11. Delete demo data redacts demo-child rule/child audit logs & prevents re-seed on re-login ---
       const delDemo = await app.inject({
         method: 'DELETE',
         url: '/api/me/demo-data',
@@ -685,6 +825,20 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
       });
       assert.equal(delDemo.statusCode, 200);
       assert.equal(delDemo.json().deleted_children_count, 2);
+
+      const demoRuleLogsAfterDelete = (
+        await adminPool.query(
+          `SELECT child_id, before, after FROM audit_logs
+           WHERE parent_id = $1 AND target_type = 'rule' AND target_id = $2`,
+          [parentA.id, robloxRule.id]
+        )
+      ).rows;
+      assert.ok(demoRuleLogsAfterDelete.length >= 2);
+      for (const row of demoRuleLogsAfterDelete) {
+        assert.equal(row.child_id, null);
+        if (row.before !== null) assert.deepEqual(row.before, { redacted: true });
+        if (row.after !== null) assert.deepEqual(row.after, { redacted: true });
+      }
 
       const reseedAttempt = await seedDemoForParentIfNeeded(adminPool, parentA.id);
       assert.equal(reseedAttempt.seeded, false);
@@ -714,19 +868,64 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
       const phase2 = await app.inject({ method: 'POST', url: '/api/usage', payload: {} });
       assert.equal(phase2.statusCode, 404);
 
-      // --- 13. Cleanup job removes expired oauth_flows & expired/old-revoked sessions ---
+      // --- 13. Cleanup job removes expired oauth_flows, expired + >7d revoked sessions (keeps fresh revoked), and >retentionUsageDays usage ---
+      const cleanupChildId = (
+        await adminPool.query(
+          `INSERT INTO children (parent_id, display_name) VALUES ($1, 'Cleanup Child') RETURNING id`,
+          [parentA.id]
+        )
+      ).rows[0].id;
+      const cleanupDevId = (
+        await adminPool.query(
+          `INSERT INTO devices (child_id, name, platform) VALUES ($1, 'Cleanup Dev', 'mock') RETURNING id`,
+          [cleanupChildId]
+        )
+      ).rows[0].id;
+      await adminPool.query(
+        `INSERT INTO app_usage_daily (child_id, device_id, date, package_name, app_name, foreground_seconds, source)
+         VALUES ($1, $2, CURRENT_DATE - 200, 'com.old.app', 'Old App', 600, 'mock'),
+                ($1, $2, CURRENT_DATE, 'com.fresh.app', 'Fresh App', 600, 'mock')`,
+        [cleanupChildId, cleanupDevId]
+      );
       await adminPool.query(
         `INSERT INTO oauth_flows (state_hash, nonce, code_verifier, expires_at)
-         VALUES ('expired-clean-1', 'n', 'v', now() - interval '2 minutes')`
+         VALUES ('expired-clean-1', 'n', 'v', now() - interval '2 minutes'),
+                ('active-clean-1', 'n', 'v', now() + interval '5 minutes')`
       );
       await adminPool.query(
-        `INSERT INTO sessions (token_hash, parent_id, expires_at)
-         VALUES ('expired-sess-1', $1, now() - interval '1 hour')`,
+        `INSERT INTO sessions (token_hash, parent_id, expires_at, revoked_at)
+         VALUES ('expired-sess-1', $1, now() - interval '1 hour', NULL),
+                ('revoked-old-sess-1', $1, now() + interval '3 days', now() - interval '8 days'),
+                ('revoked-fresh-sess-1', $1, now() + interval '3 days', now() - interval '1 hour')`,
         [parentA.id]
       );
-      const cleanupStats = await runCleanup(adminPool);
-      assert.ok(cleanupStats.deletedOauthFlows >= 1);
-      assert.ok(cleanupStats.deletedSessions >= 1);
+      const cleanupStats = await runCleanup(adminPool, { retentionUsageDays: 180 });
+      // Deletes both expired-state-value (from step 2) and expired-clean-1; keeps active-clean-1
+      assert.equal(cleanupStats.deletedOauthFlows, 2);
+      assert.equal(cleanupStats.deletedSessions, 2);
+      assert.equal(cleanupStats.deletedUsageRows, 1);
+
+      const keptOauth = (
+        await adminPool.query(`SELECT state_hash FROM oauth_flows WHERE state_hash = 'active-clean-1'`)
+      ).rows;
+      assert.equal(keptOauth.length, 1);
+
+      const keptRevoked = (
+        await adminPool.query(
+          `SELECT token_hash FROM sessions WHERE token_hash = 'revoked-fresh-sess-1'`
+        )
+      ).rows;
+      assert.equal(keptRevoked.length, 1);
+      const keptUsage = (
+        await adminPool.query(
+          `SELECT package_name FROM app_usage_daily WHERE child_id = $1`,
+          [cleanupChildId]
+        )
+      ).rows;
+      assert.deepEqual(
+        keptUsage.map((r) => r.package_name),
+        ['com.fresh.app']
+      );
 
       // --- 14. Logout revokes session, DELETE /api/me deletes Parent B completely ---
       const logoutRes = await app.inject({
@@ -754,6 +953,36 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
       assert.equal(bRemaining.length, 0);
     } finally {
       await app.close();
+    }
+  });
+
+  it('runs concurrent deleteChild and deleteDemoDataForParent with zero 40P01 deadlock', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      const parentId = (
+        await adminPool.query(
+          `INSERT INTO parents (google_sub, email, name)
+           VALUES ($1, $2, 'Deadlock Test Parent') RETURNING id`,
+          [`deadlock-sub-${i}`, `deadlock-${i}@example.com`]
+        )
+      ).rows[0].id;
+      await seedDemoForParentIfNeeded(adminPool, parentId);
+      const demoChildId = (
+        await adminPool.query(
+          'SELECT id FROM children WHERE parent_id = $1 AND is_demo = true ORDER BY id ASC LIMIT 1',
+          [parentId]
+        )
+      ).rows[0].id;
+
+      const [childRes, demoRes] = await Promise.allSettled([
+        deleteChild(adminPool, { parentId, childId: demoChildId }),
+        deleteDemoDataForParent(adminPool, { parentId }),
+      ]);
+
+      assert.equal(demoRes.status, 'fulfilled', `deleteDemoDataForParent failed: ${demoRes.reason}`);
+      if (childRes.status === 'rejected') {
+        assert.notEqual(childRes.reason?.code, '40P01', 'Unexpected PostgreSQL 40P01 deadlock');
+        assert.equal(childRes.reason?.code, 'CHILD_NOT_FOUND');
+      }
     }
   });
 });

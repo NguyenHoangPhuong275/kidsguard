@@ -40,10 +40,6 @@
   cursor: not-allowed;
 }
 
-.kds-btn--pill {
-  border-radius: var(--kds-radius-pill);
-}
-
 .kds-btn--primary {
   background: var(--kds-accent-grad);
   border-color: transparent;

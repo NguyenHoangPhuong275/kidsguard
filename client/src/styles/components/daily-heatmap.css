@@ -12,7 +12,7 @@
   display: flex;
   align-items: center;
   font-size: 12px;
-  color: var(--kds-ink-secondary);
+  color: var(--kds-ink-2);
 }
 
 .kds-heatmap__readout {
@@ -27,19 +27,19 @@
   border-radius: var(--kds-radius-pill);
   background-color: var(--kds-surface-2);
   border: 1px solid var(--kds-border-subtle);
-  color: var(--kds-ink-secondary);
+  color: var(--kds-ink-2);
   font-size: 11px;
   font-weight: 500;
 }
 
 .kds-heatmap__val {
-  color: var(--kds-ink-primary);
+  color: var(--kds-ink);
   font-size: 14px;
   font-weight: 600;
 }
 
 .kds-heatmap__hint {
-  color: var(--kds-ink-tertiary);
+  color: var(--kds-ink-3);
 }
 
 .kds-heatmap__body {
@@ -65,7 +65,7 @@
 }
 
 .kds-heatmap__dow {
-  fill: var(--kds-ink-tertiary);
+  fill: var(--kds-ink-3);
   font-size: 11px;
   font-weight: 600;
   font-family: var(--kds-font-sans);
@@ -107,7 +107,7 @@
 .kds-heatmap__cell--t4 { fill: var(--kds-heat-4); }
 
 .kds-heatmap__cell--selected {
-  stroke: var(--kds-ink-primary);
+  stroke: var(--kds-ink);
   stroke-width: 2;
 }
 
@@ -125,11 +125,11 @@
 }
 
 .kds-heatmap__day--t0 {
-  fill: var(--kds-ink-secondary);
+  fill: var(--kds-ink-2);
 }
 
 .kds-heatmap__day--dark {
-  fill: var(--kds-ink-primary);
+  fill: var(--kds-ink);
 }
 
 .kds-heatmap__day--light {
@@ -145,11 +145,11 @@
 }
 
 .kds-heatmap__dur--t0 {
-  fill: var(--kds-ink-tertiary);
+  fill: var(--kds-ink-3);
 }
 
 .kds-heatmap__dur--dark {
-  fill: var(--kds-ink-primary);
+  fill: var(--kds-ink);
 }
 
 .kds-heatmap__dur--light {
@@ -170,7 +170,7 @@
   justify-content: flex-end;
   gap: var(--kds-space-2) var(--kds-space-3);
   font-size: 11px;
-  color: var(--kds-ink-tertiary);
+  color: var(--kds-ink-3);
 }
 
 .kds-heatmap__legend--split {
@@ -181,7 +181,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--kds-ink-secondary);
+  color: var(--kds-ink-2);
 }
 
 .kds-heatmap__legend-dot {
@@ -232,23 +232,23 @@
   font-size: 11px;
   font-weight: 500;
   line-height: 1.3;
-  color: var(--kds-ink-tertiary);
+  color: var(--kds-ink-3);
 }
 
 .kds-heatmap__stat-val {
   font-size: 14px;
   font-weight: 600;
-  color: var(--kds-ink-primary);
+  color: var(--kds-ink);
   line-height: 1.3;
 }
 
 .kds-heatmap__stat-val--danger {
-  color: var(--kds-danger-text);
+  color: var(--kds-danger-ink);
 }
 
 .kds-heatmap__stat-sub {
   font-size: 11px;
-  color: var(--kds-ink-tertiary);
+  color: var(--kds-ink-3);
 }
 
 @media (max-width: 480px) {

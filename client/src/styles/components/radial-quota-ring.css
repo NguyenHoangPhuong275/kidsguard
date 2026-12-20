@@ -41,7 +41,7 @@
   justify-content: center;
   font-weight: 600;
   line-height: 1;
-  color: var(--kds-ink-primary);
+  color: var(--kds-ink);
   pointer-events: none;
   user-select: none;
 }
@@ -58,22 +58,18 @@
   font-size: 15px;
 }
 
-.kds-ring--xl .kds-ring__value {
-  font-size: 18px;
-}
-
 .kds-ring .kds-ring__value--compact {
   font-size: 11px;
 }
 
 .kds-ring--danger .kds-ring__value {
-  color: var(--kds-danger-text);
+  color: var(--kds-danger-ink);
 }
 
 .kds-ring--warn .kds-ring__value {
-  color: var(--kds-warn-text);
+  color: var(--kds-warn-ink);
 }
 
 .kds-ring--muted .kds-ring__value {
-  color: var(--kds-ink-tertiary);
+  color: var(--kds-ink-3);
 }

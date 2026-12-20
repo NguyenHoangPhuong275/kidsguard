@@ -221,4 +221,183 @@ describe('Fastify fast HTTP unit tests (no DB required)', () => {
     });
     assert.equal(res.body.includes('secret_password'), false);
   });
+
+  it('runs auth and CSRF guards in onRequest before JSON parsing/AJV validation (401/403, never 400)', async (t) => {
+    const rawToken = 'onrequest-guard-token';
+    const { csrf, db } = createAuthSessionDb(rawToken);
+    const app = await buildApp({ config: createTestConfig(), db, enableScheduler: false });
+    t.after(() => app.close());
+
+    // Unauthenticated caller with invalid payload -> 401 UNAUTHENTICATED (not 400 VALIDATION_ERROR)
+    const unauthInvalid = await app.inject({
+      method: 'POST',
+      url: '/api/children',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify({ unknown_field: 123 }),
+    });
+    assert.equal(unauthInvalid.statusCode, 401);
+    assert.equal(unauthInvalid.json().error.code, 'UNAUTHENTICATED');
+
+    // Cross-origin forged mutation with invalid payload -> 403 FORBIDDEN_ORIGIN (not 400)
+    const forgedInvalid = await app.inject({
+      method: 'POST',
+      url: '/api/children',
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${rawToken}`,
+        origin: 'https://attacker.example',
+        'x-csrf-token': csrf,
+        'content-type': 'application/json',
+      },
+      payload: JSON.stringify({ unknown_field: 123 }),
+    });
+    assert.equal(forgedInvalid.statusCode, 403);
+    assert.equal(forgedInvalid.json().error.code, 'FORBIDDEN_ORIGIN');
+  });
+
+  it('rejects NUL byte (\\u0000) and maps PostgreSQL 22021 to 400 VALIDATION_ERROR', async (t) => {
+    const rawToken = 'nul-byte-token';
+    const { csrf, db } = createAuthSessionDb(rawToken);
+    const pg22021Db = {
+      async query(sql, params) {
+        if (sql.includes('FROM sessions s')) return db.query(sql, params);
+        const pgErr = new Error('invalid byte sequence for encoding "UTF8": 0x00');
+        pgErr.code = '22021';
+        throw pgErr;
+      },
+      async connect() {
+        return {
+          query: async (sql) => {
+            if (sql === 'BEGIN' || sql === 'ROLLBACK') return { rows: [], rowCount: 0 };
+            const pgErr = new Error('invalid byte sequence for encoding "UTF8": 0x00');
+            pgErr.code = '22021';
+            throw pgErr;
+          },
+          release() {},
+        };
+      },
+      async end() {},
+    };
+    const app = await buildApp({ config: createTestConfig(), db: pg22021Db, enableScheduler: false });
+    t.after(() => app.close());
+
+    // Validator-level NUL byte rejection on PATCH /api/me and POST /api/children
+    const nulParent = await app.inject({
+      method: 'PATCH',
+      url: '/api/me',
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${rawToken}`,
+        origin: APP_ORIGIN,
+        'x-csrf-token': csrf,
+      },
+      payload: { name: 'Bad\u0000Name' },
+    });
+    assert.equal(nulParent.statusCode, 400);
+    assert.equal(nulParent.json().error.code, 'VALIDATION_ERROR');
+
+    const nulChild = await app.inject({
+      method: 'POST',
+      url: '/api/children',
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${rawToken}`,
+        origin: APP_ORIGIN,
+        'x-csrf-token': csrf,
+      },
+      payload: { display_name: 'Child\u0000Name' },
+    });
+    assert.equal(nulChild.statusCode, 400);
+    assert.equal(nulChild.json().error.code, 'VALIDATION_ERROR');
+
+    // Direct PG 22021 mapping fallback -> 400 VALIDATION_ERROR (never 500)
+    const mapped22021 = await app.inject({
+      method: 'PATCH',
+      url: '/api/me',
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${rawToken}`,
+        origin: APP_ORIGIN,
+        'x-csrf-token': csrf,
+      },
+      payload: { name: 'Valid Name' },
+    });
+    assert.equal(mapped22021.statusCode, 400);
+    assert.equal(mapped22021.json().error.code, 'VALIDATION_ERROR');
+  });
+
+  it('disables AJV type coercion on JSON bodies while preserving querystring coercion', async (t) => {
+    const rawToken = 'strict-body-token';
+    const { csrf, db } = createAuthSessionDb(rawToken);
+    const app = await buildApp({ config: createTestConfig(), db, enableScheduler: false });
+    t.after(() => app.close());
+
+    const numericName = await app.inject({
+      method: 'PATCH',
+      url: '/api/me',
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${rawToken}`,
+        origin: APP_ORIGIN,
+        'x-csrf-token': csrf,
+      },
+      payload: { name: 123 },
+    });
+    assert.equal(numericName.statusCode, 400);
+    assert.equal(numericName.json().error.code, 'VALIDATION_ERROR');
+
+    const stringBoolRule = await app.inject({
+      method: 'POST',
+      url: '/api/rules',
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${rawToken}`,
+        origin: APP_ORIGIN,
+        'x-csrf-token': csrf,
+      },
+      payload: {
+        child_id: '1',
+        type: 'app_block',
+        target_package: 'com.example.app',
+        config: {},
+        enabled: 'false',
+      },
+    });
+    assert.equal(stringBoolRule.statusCode, 400);
+    assert.equal(stringBoolRule.json().error.code, 'VALIDATION_ERROR');
+
+    // Querystring integer coercion still works (page=2&limit=10)
+    const alertsQuery = await app.inject({
+      method: 'GET',
+      url: '/api/alerts?page=2&limit=10',
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${rawToken}` },
+    });
+    assert.equal(alertsQuery.statusCode, 200);
+    assert.equal(alertsQuery.json().pagination.page, 2);
+    assert.equal(alertsQuery.json().pagination.limit, 10);
+  });
+
+  it('config.js rejects wildcard TRUST_PROXY CIDRs and cross-origin GOOGLE_REDIRECT_URI, and accepts http://[::1]:8080', () => {
+    const prodOverrides = {
+      NODE_ENV: 'production',
+      DEMO_MODE: 'false',
+      TRUST_PROXY: 'loopback, uniquelocal',
+      APP_ORIGIN: 'https://kidsguard.example.com',
+      GOOGLE_REDIRECT_URI: 'https://kidsguard.example.com/api/auth/google/callback',
+    };
+
+    for (const badProxy of ['0.0.0.0/0', '::/0', '::ffff:0:0/96', '2']) {
+      assert.throws(() => createTestConfig({ ...prodOverrides, TRUST_PROXY: badProxy }), /TRUST_PROXY/);
+    }
+
+    assert.throws(
+      () =>
+        createTestConfig({
+          ...prodOverrides,
+          GOOGLE_REDIRECT_URI: 'http://localhost:5173/api/auth/google/callback',
+        }),
+      /must match APP_ORIGIN/
+    );
+
+    const loopbackV6 = createTestConfig({
+      ...prodOverrides,
+      APP_ORIGIN: 'http://[::1]:8080',
+      GOOGLE_REDIRECT_URI: 'http://[::1]:8080/api/auth/google/callback',
+    });
+    assert.equal(loopbackV6.appOrigin, 'http://[::1]:8080');
+  });
 });

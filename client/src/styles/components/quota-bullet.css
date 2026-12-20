@@ -33,8 +33,7 @@
   animation: kds-bar-grow-x 460ms var(--kds-ease-out) backwards;
   transition:
     width 420ms var(--kds-ease-out),
-    left 420ms var(--kds-ease-out),
-    background 260ms var(--kds-ease-out);
+    left 420ms var(--kds-ease-out);
 }
 
 .kds-bullet__fill--base {
@@ -66,7 +65,7 @@
   bottom: 1px;
   width: 2px;
   transform: translateX(-50%);
-  background-color: var(--kds-ink-primary);
+  background-color: var(--kds-ink);
   border-radius: var(--kds-radius-pill);
   pointer-events: none;
   opacity: 0.72;
@@ -88,7 +87,7 @@
   font-size: 12px;
   font-weight: 500;
   line-height: 1.3;
-  color: var(--kds-ink-tertiary);
+  color: var(--kds-ink-3);
   white-space: nowrap;
   transition: left 420ms var(--kds-ease-out);
 }
@@ -100,8 +99,4 @@
 
 .kds-bullet__label--center {
   transform: translateX(-50%);
-}
-
-.kds-bullet__label--end {
-  transform: none;
 }

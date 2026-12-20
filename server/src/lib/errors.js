@@ -50,7 +50,12 @@ function mapPgError(err) {
     return new AppError(400, 'INVALID_REFERENCE', 'Tham chiếu dữ liệu không hợp lệ.');
   }
 
-  if (err.code === '23514' || err.code === '22P02' || err.code === '22003') {
+  if (
+    err.code === '23514' ||
+    err.code === '22P02' ||
+    err.code === '22003' ||
+    err.code === '22021'
+  ) {
     return new AppError(400, 'VALIDATION_ERROR', 'Dữ liệu không thỏa mãn ràng buộc.');
   }
 

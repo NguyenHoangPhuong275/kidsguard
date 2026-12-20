@@ -1,21 +1,22 @@
 import '../../styles/components/button.css';
 
 export function Button({
-  variant = 'secondary',
+  variant = 'default',
   size = 'md',
   iconOnly = false,
-  pill = false,
   type = 'button',
   className = '',
   children,
   ...props
 }) {
+  const variantClass =
+    variant && variant !== 'default' && variant !== 'secondary' ? `kds-btn--${variant}` : '';
+
   const classes = [
     'kds-btn',
-    `kds-btn--${variant}`,
+    variantClass,
     size !== 'md' ? `kds-btn--${size}` : '',
     iconOnly ? 'kds-btn--icon' : '',
-    pill ? 'kds-btn--pill' : '',
     className,
   ]
     .filter(Boolean)

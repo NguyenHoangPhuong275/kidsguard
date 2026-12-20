@@ -115,7 +115,6 @@ export function ChildFormDialog({ open, editingChild, onClose, onSaved }) {
         await api.createChild(payload);
       }
       await onSaved?.({ isEdit: Boolean(editingChild), name: trimmedName });
-      setSaving(false);
       onClose();
     } catch (err) {
       setFormError(formatApiError(err, 'Lưu hồ sơ trẻ thất bại.'));

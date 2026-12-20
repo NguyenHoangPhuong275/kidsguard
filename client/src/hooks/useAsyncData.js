@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatApiError } from '../api/client.js';
 
 export function useAsyncData(
   fetcher,
   deps = [],
-  { enabled = true, fallbackError = '', initialData = null, inFlightRef = null } = {}
+  { enabled = true, fallbackError = '', initialData = null } = {}
 ) {
   const [data, setDataState] = useState(initialData);
   const [fetching, setFetching] = useState(Boolean(enabled));
@@ -17,12 +17,12 @@ export function useAsyncData(
   const fallbackRef = useRef(fallbackError);
   const enabledRef = useRef(enabled);
   const hasLoadedRef = useRef(false);
-  const inFlightHookRef = useRef(inFlightRef);
 
-  fetcherRef.current = fetcher;
-  fallbackRef.current = fallbackError;
-  enabledRef.current = enabled;
-  inFlightHookRef.current = inFlightRef;
+  useLayoutEffect(() => {
+    fetcherRef.current = fetcher;
+    fallbackRef.current = fallbackError;
+    enabledRef.current = enabled;
+  });
 
   const setData = useCallback((next) => {
     seqRef.current += 1;
@@ -31,11 +31,6 @@ export function useAsyncData(
 
   const reload = useCallback(async (options) => {
     const silent = Boolean(options && options.silent === true);
-    const activeInFlightRef = options?.inFlightRef ?? inFlightHookRef.current;
-
-    if (silent && activeInFlightRef && activeInFlightRef.current > 0) {
-      return undefined;
-    }
 
     controllerRef.current?.abort();
     if (!enabledRef.current) {
@@ -57,9 +52,6 @@ export function useAsyncData(
     try {
       const result = await fetcherRef.current(controller.signal);
       if (controller.signal.aborted || requestSeq !== seqRef.current) {
-        return undefined;
-      }
-      if (silent && activeInFlightRef && activeInFlightRef.current > 0) {
         return undefined;
       }
       if (result !== undefined) {

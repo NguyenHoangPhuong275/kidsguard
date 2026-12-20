@@ -5,6 +5,7 @@ import { defineConfig } from 'vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const clientNodeModules = path.resolve(__dirname, 'node_modules');
+const isVitest = Boolean(process.env.VITEST);
 
 export default defineConfig({
   cacheDir: path.resolve(clientNodeModules, '.vite'),
@@ -34,12 +35,16 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@testing-library/jest-dom/vitest': path.resolve(
-        clientNodeModules,
-        '@testing-library/jest-dom/vitest.js'
-      ),
-      '@testing-library/react': path.resolve(clientNodeModules, '@testing-library/react'),
-      vitest: path.resolve(clientNodeModules, 'vitest'),
+      ...(isVitest
+        ? {
+            '@testing-library/jest-dom/vitest': path.resolve(
+              clientNodeModules,
+              '@testing-library/jest-dom/vitest.js'
+            ),
+            '@testing-library/react': path.resolve(clientNodeModules, '@testing-library/react'),
+            vitest: path.resolve(clientNodeModules, 'vitest'),
+          }
+        : {}),
       react: path.resolve(clientNodeModules, 'react'),
       'react-dom': path.resolve(clientNodeModules, 'react-dom'),
       'react-router-dom': path.resolve(clientNodeModules, 'react-router-dom'),

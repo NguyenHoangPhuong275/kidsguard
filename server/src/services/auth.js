@@ -5,6 +5,7 @@ import { generateRandomToken, sha256Hex, timingSafeEqualStrings } from '../lib/c
 import { normalizeIds } from '../lib/db-helpers.js';
 import { AppError } from '../lib/errors.js';
 import { isValidTimeZone } from '../lib/timezone.js';
+import { hasNullByte } from '../lib/validation.js';
 import { seedDemoForParentIfNeeded } from './demo-seed.js';
 
 const OAUTH_FLOW_TTL_MINUTES = 10;
@@ -104,16 +105,16 @@ export async function revokeSession(db, sessionId) {
 
 export async function updateParentProfile(db, { parentId, input }) {
   const trimmedTz = input.timezone !== undefined ? input.timezone.trim() : undefined;
-  if (trimmedTz !== undefined && !isValidTimeZone(trimmedTz)) {
+  if (trimmedTz !== undefined && (hasNullByte(input.timezone) || !isValidTimeZone(trimmedTz))) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Múi giờ IANA không hợp lệ.', [
       { field: 'timezone', message: 'Múi giờ không hợp lệ' },
     ]);
   }
 
   const trimmedName = input.name !== undefined ? input.name.trim() : undefined;
-  if (trimmedName !== undefined && !trimmedName) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'Tên hiển thị không được để trống.', [
-      { field: 'name', message: 'Tên không được để trống' },
+  if (trimmedName !== undefined && (!trimmedName || hasNullByte(input.name))) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Tên hiển thị không hợp lệ.', [
+      { field: 'name', message: 'Tên không hợp lệ hoặc chứa ký tự không được phép' },
     ]);
   }
 
@@ -122,7 +123,7 @@ export async function updateParentProfile(db, { parentId, input }) {
       `SELECT ${PARENT_COLUMNS}
        FROM parents
        WHERE id = $1
-       FOR UPDATE`,
+       FOR NO KEY UPDATE`,
       [parentId]
     );
     const current = existingRes.rows[0];

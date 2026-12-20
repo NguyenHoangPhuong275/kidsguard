@@ -183,7 +183,7 @@
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 640px) {
   .kds-settings__card-head,
   .kds-settings__card-body {
     padding: var(--kds-space-4);

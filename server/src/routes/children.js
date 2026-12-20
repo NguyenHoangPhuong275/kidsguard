@@ -9,7 +9,7 @@ import {
 } from '../services/children.js';
 
 export function registerChildrenRoutes(app, { db, guards }) {
-  app.get('/api/children', { preHandler: guards.requireAuth }, async (request) => {
+  app.get('/api/children', { onRequest: guards.requireAuth }, async (request) => {
     const data = await listChildren(db, {
       parentId: request.auth.parent.id,
       parentTimezone: request.auth.parent.timezone,
@@ -20,7 +20,7 @@ export function registerChildrenRoutes(app, { db, guards }) {
   app.post(
     '/api/children',
     {
-      preHandler: guards.requireAuthenticatedMutation,
+      onRequest: guards.requireAuthenticatedMutation,
       schema: { body: createChildBodySchema },
     },
     async (request, reply) => {
@@ -35,7 +35,7 @@ export function registerChildrenRoutes(app, { db, guards }) {
   app.get(
     '/api/children/:id',
     {
-      preHandler: guards.requireAuth,
+      onRequest: guards.requireAuth,
       schema: { params: idParamSchema },
     },
     async (request) => {
@@ -51,7 +51,7 @@ export function registerChildrenRoutes(app, { db, guards }) {
   app.patch(
     '/api/children/:id',
     {
-      preHandler: guards.requireAuthenticatedMutation,
+      onRequest: guards.requireAuthenticatedMutation,
       schema: { params: idParamSchema, body: updateChildBodySchema },
     },
     async (request) => {
@@ -67,7 +67,7 @@ export function registerChildrenRoutes(app, { db, guards }) {
   app.delete(
     '/api/children/:id',
     {
-      preHandler: guards.requireAuthenticatedMutation,
+      onRequest: guards.requireAuthenticatedMutation,
       schema: { params: idParamSchema },
     },
     async (request, reply) => {

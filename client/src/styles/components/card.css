@@ -14,15 +14,6 @@
     border-color var(--kds-dur-fast) var(--kds-ease-out);
 }
 
-.kds-card--spotlight::before {
-  display: none;
-}
-
-.kds-card--interactive:hover {
-  border-color: var(--kds-border-strong);
-  box-shadow: var(--kds-shadow-card-hover);
-}
-
 .kds-card__header {
   position: relative;
   display: flex;
@@ -93,7 +84,7 @@
   padding: 0;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 640px) {
   .kds-card__header,
   .kds-card__body {
     padding: var(--kds-space-4);

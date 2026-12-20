@@ -1,12 +1,15 @@
 # Backend SQL and Concurrency
 
-- **Destroy broken transaction clients:** In `server/src/db.js` `withTransaction`, if `ROLLBACK` throws, call `client.release(true)` so aborted connections never poison `pg.Pool`.
-- **Eliminate N+1 and double scans:**
+- **Auth/CSRF before body parsing (`onRequest` vs `preHandler`):** Register `guards.requireAuth` and `guards.requireAuthenticatedMutation` in Fastify `onRequest` (after app-level `@fastify/cookie` and `@fastify/rate-limit`, before JSON parsing/AJV validation) on all protected routes so unauthenticated invalid payloads return `401` and forged origins return `403` without parsing 64 KiB JSON or leaking schema rules.
+- **Strict JSON body typing & NUL-byte hygiene:** Use a custom Fastify `buildValidator` (`server/src/index.js`) with `coerceTypes: false` for `httpPart === 'body'` and `true` for `querystring`/`params`. Map PostgreSQL `22021` (`invalid byte sequence for encoding "UTF8": 0x00`) to `400 VALIDATION_ERROR` (`lib/errors.js`) and reject `\0` in string validators (`lib/validation.js`).
+- **Transaction client error safety (`db.js`, `migrate.js`):** `pool.on('error')` only catches *idle* clients. Always attach a temporary `client.on('error', () => { destroyClient = true; })` after `pool.connect()` and remove it in `finally`; set `destroyClient = true` if `BEGIN` or `ROLLBACK` fails so broken connections never poison `pg.Pool`. Guard startup `createDbPool` against plugin registration failures.
+- **Deadlock-safe parent row locks (`FOR NO KEY UPDATE`):** Lock `parents` with `FOR NO KEY UPDATE` (not `FOR UPDATE`) in `services/auth.js` and `services/demo-seed.js` so concurrent child `DELETE` cascades (`FOR KEY SHARE` on `parents`) never trigger PostgreSQL `40P01` deadlocks.
+- **Eliminate N+1, double scans, and extra pool roundtrips:**
   - Batch alert persistence via `INSERT ... SELECT ... FROM unnest(...) ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`.
-  - Compute `daily` + `top_apps` from one CTE scan (`WITH scoped AS (...)`) in `services/usage.js`.
-  - Use paired-tuple `unnest($1::bigint[], $2::text[], $3::date[])` in `fetchUsageForChildDates` to prevent cross-timezone over-fetching.
-  - Use `COUNT(*) OVER()::int` in paginated lists (`alerts.js`, `audit.js`) with empty-page fallback when `page > 1`.
-  - Fold 1-to-1 active `daily_limit` rules via `LEFT JOIN` instead of extra parallel queries that saturate `pg.Pool`.
-  - Skip rule evaluation on non-evaluated MVP types (`bedtime`, `school_time`) and skip `config` validation on toggle-only `PATCH`.
-- **Auth & JWKS resilience:** Pre-compile JWKS public keys to `Map<kid, KeyObject>`, update force-refresh cooldown only after fetch succeeds, cancel unconsumed non-OK response bodies, and validate `exp`/`iat` with `Number.isFinite`.
-- **Clean lifecycle:** Set `statement_timeout`/`query_timeout`, `bodyLimit: 64 KiB`, Pino header redaction, overlap-guarded `cleanup.js` enforcing `RETENTION_USAGE_DAYS`, non-reentrant `shutdown`, and `exec node src/index.js` in Docker PID 1.
+  - Compute `daily` + `top_apps` from one CTE scan (`WITH scoped AS (...)`) in `services/usage.js` (drop redundant `ORDER BY` on `daily`).
+  - Wrap paired-tuple `unnest($1::bigint[], $2::text[], $3::date[])` in `SELECT DISTINCT` (`fetchUsageForChildDates`) so duplicate tuples never double-count `SUM(...)`.
+  - Collapse paginated lists (`alerts.js`, `audit.js`) into a single CTE query via shared `queryPaginatedList` (`lib/db-helpers.js`).
+  - Add `INCLUDE (child_id)` on `alerts_parent_read_created_idx` and fold `overview.js` Wave 1 & `children.js` `getChildDetail` from `3 -> 1` query; fold 1-to-1 active `daily_limit` rules via `LEFT JOIN`.
+  - Index `app_usage_daily (date)` (`app_usage_daily_date_idx`) and run sequential 1-connection deletes in `jobs/cleanup.js`; guard `UPDATE sessions SET last_seen_at` with a timestamp recheck.
+- **Auth & JWKS resilience:** Pre-compile JWKS RSA keys to `Map<kid, KeyObject>`, reject empty compiled keysets (`compiled.size === 0`) before mutating cache/cooldown, validate ID-token `exp`/`iat`/`nbf`, compare `nonce` via `timingSafeEqualStrings`, sanitize `picture` with `isValidHttpUrl` (`<= 500`), and cancel unconsumed non-OK response bodies.
+- **Clean lifecycle:** Set `statement_timeout`/`query_timeout` (passing `0` overrides in `migrate.js`/`dev-local.js`), `bodyLimit: 64 KiB`, Pino header redaction, overlap-guarded `cleanup.js` enforcing `RETENTION_USAGE_DAYS`, non-reentrant `shutdown`, and `exec node src/index.js` in Docker PID 1.

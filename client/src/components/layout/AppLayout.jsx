@@ -1,15 +1,10 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import '../../styles/components/app-layout.css';
-import '../../styles/components/page-header.css';
+import { ErrorBoundary } from '../ui/ErrorBoundary.jsx';
+import { PAGE_LOADING_FALLBACK } from '../ui/PageLoadingFallback.jsx';
 import { Header } from './Header.jsx';
 import { Sidebar } from './Sidebar.jsx';
-
-const PAGE_LOADING_FALLBACK = (
-  <div className="kds-banner" role="status">
-    Đang tải trang...
-  </div>
-);
 
 export function AppLayout({ parent, childrenList, unreadAlertsCount, onLogout }) {
   const location = useLocation();
@@ -46,11 +41,13 @@ export function AppLayout({ parent, childrenList, unreadAlertsCount, onLogout })
         />
 
         <main className="kds-shell__content">
-          <Suspense fallback={PAGE_LOADING_FALLBACK}>
-            <div key={location.pathname} className="kds-page-stage">
-              <Outlet />
-            </div>
-          </Suspense>
+          <ErrorBoundary resetKey={location.pathname}>
+            <Suspense fallback={PAGE_LOADING_FALLBACK}>
+              <div key={location.pathname} className="kds-page-stage">
+                <Outlet />
+              </div>
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
     </div>

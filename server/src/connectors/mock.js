@@ -1,4 +1,4 @@
-import { shiftDateString } from '../lib/timezone.js';
+import { getIsoWeekdayForDateString, shiftDateString } from '../lib/timezone.js';
 
 const DEMO_CHILDREN_TEMPLATES = [
   {
@@ -109,7 +109,7 @@ export function buildDemoSeedDataset(todayDateStr, days = 14) {
     const usageRows = [];
     for (let offset = days - 1; offset >= 0; offset -= 1) {
       const dateStr = shiftDateString(todayDateStr, -offset);
-      const isWeekendBoost = offset % 7 === 0 || offset % 7 === 6 ? 1.25 : 1.0;
+      const isWeekendBoost = getIsoWeekdayForDateString(dateStr) >= 6 ? 1.25 : 1.0;
 
       tpl.apps.forEach((app, appIdx) => {
         if (app.only_recent_days && !app.only_recent_days.includes(offset)) {

@@ -1,16 +1,17 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useFocusTrapAndScrollLock } from '../../hooks/useFocusTrapAndScrollLock.js';
 import '../../styles/components/dialog.css';
 import { Button } from './Button.jsx';
 import { Icon } from './Icon.jsx';
 
 const EXIT_DURATION_MS = 140;
 
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
 const FORM_CONTROL_SELECTOR =
   'input:not([disabled]):not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])';
+
+const OPEN_POPOVER_SELECTOR =
+  '.kds-select-menu__panel:not(.kds-select-menu__panel--closing), .kds-child-menu__panel:not(.kds-child-menu__panel--closing), .kds-account-menu__panel:not(.kds-account-menu__panel--closing)';
 
 export function Dialog({
   open,
@@ -24,26 +25,24 @@ export function Dialog({
 }) {
   const titleId = useId();
   const dialogRef = useRef(null);
-  const onCloseRef = useRef(onClose);
-  const busyRef = useRef(busy);
+  const canEscapeRef = useRef(!busy);
   const backdropMouseDownRef = useRef(false);
   const snapshotRef = useRef({ title, footer, children, size, tone });
   const [rendered, setRendered] = useState(open);
 
-  if (open) {
-    snapshotRef.current = { title, footer, children, size, tone };
-    if (!rendered) {
-      setRendered(true);
-    }
+  if (open && !rendered) {
+    setRendered(true);
   }
 
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
-
-  useEffect(() => {
-    busyRef.current = busy;
+  useLayoutEffect(() => {
+    canEscapeRef.current = !busy;
   }, [busy]);
+
+  useLayoutEffect(() => {
+    if (open) {
+      snapshotRef.current = { title, footer, children, size, tone };
+    }
+  }, [open, title, footer, children, size, tone]);
 
   useEffect(() => {
     if (open || !rendered) return undefined;
@@ -51,79 +50,18 @@ export function Dialog({
     return () => window.clearTimeout(timer);
   }, [open, rendered]);
 
-  useEffect(() => {
-    if (!open) return undefined;
-    const previousFocus = document.activeElement;
-    const openedViaKeyboard = Boolean(
-      previousFocus &&
-        typeof previousFocus.matches === 'function' &&
-        previousFocus.matches(':focus-visible')
-    );
-    const previousOverflow = document.body.style.overflow;
-    const previousPaddingRight = document.body.style.paddingRight;
-
-    const scrollbarWidth = Math.max(
-      0,
-      window.innerWidth - document.documentElement.clientWidth
-    );
-    document.body.style.overflow = 'hidden';
-    if (scrollbarWidth > 0) {
-      const currentPad = Number.parseFloat(window.getComputedStyle(document.body).paddingRight) || 0;
-      document.body.style.paddingRight = `${currentPad + scrollbarWidth}px`;
-    }
-
-    const container = dialogRef.current;
+  const getInitialFocus = useCallback((container) => {
     const body = container?.querySelector('.kds-dialog__body');
-    const firstFormControl = body?.querySelector(FORM_CONTROL_SELECTOR);
-    if (firstFormControl) {
-      firstFormControl.focus();
-    } else {
-      container?.focus();
-    }
+    return body?.querySelector(FORM_CONTROL_SELECTOR) || container;
+  }, []);
 
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        if (e.defaultPrevented) return;
-        if (!busyRef.current) onCloseRef.current?.();
-        return;
-      }
-      if (e.key === 'Tab' && container) {
-        const nodes = [...container.querySelectorAll(FOCUSABLE_SELECTOR)];
-        if (nodes.length === 0) {
-          e.preventDefault();
-          container.focus();
-          return;
-        }
-        const first = nodes[0];
-        const last = nodes[nodes.length - 1];
-        const active = document.activeElement;
-        if (e.shiftKey) {
-          if (active === first || active === container || !container.contains(active)) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else if (active === last || !container.contains(active)) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
-      document.body.style.paddingRight = previousPaddingRight;
-      if (
-        openedViaKeyboard &&
-        previousFocus &&
-        previousFocus.isConnected &&
-        typeof previousFocus.focus === 'function'
-      ) {
-        previousFocus.focus();
-      }
-    };
-  }, [open]);
+  useFocusTrapAndScrollLock({
+    active: open,
+    containerRef: dialogRef,
+    onEscape: onClose,
+    canEscapeRef,
+    getInitialFocus,
+  });
 
   if (!open && !rendered) return null;
 
@@ -150,12 +88,7 @@ export function Dialog({
       inert={isClosing}
       onMouseDown={(e) => {
         const hasOpenPopover =
-          typeof document !== 'undefined' &&
-          Boolean(
-            document.querySelector(
-              '.kds-select-menu__panel:not(.kds-select-menu__panel--closing), .kds-child-menu__panel:not(.kds-child-menu__panel--closing)'
-            )
-          );
+          typeof document !== 'undefined' && Boolean(document.querySelector(OPEN_POPOVER_SELECTOR));
         backdropMouseDownRef.current = open && !hasOpenPopover && e.target === e.currentTarget;
       }}
       onClick={(e) => {

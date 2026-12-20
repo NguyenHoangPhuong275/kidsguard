@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, formatApiError } from '../api/client.js';
 import { AlertItem } from '../components/alerts/AlertItem.jsx';
+import { PageHeader } from '../components/layout/PageHeader.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { ChildMenu } from '../components/ui/ChildMenu.jsx';
 import { ErrorBanner } from '../components/ui/ErrorBanner.jsx';
@@ -38,12 +39,29 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
   const [busyAlertIds, setBusyAlertIds] = useState(() => new Set());
   const [markingAll, setMarkingAll] = useState(false);
 
+  const filterKey = `${childId}:${isRead}:${page}`;
   const unreadControllerRef = useRef(null);
-  const filterKeyRef = useRef('');
-  const inFlightCountRef = useRef(0);
-  const pendingSyncRef = useRef(false);
-  const pendingClampPageRef = useRef(false);
-  filterKeyRef.current = `${childId}:${isRead}:${page}`;
+  const filterKeyRef = useRef(filterKey);
+  const pageRef = useRef(page);
+  const inFlightByFilterRef = useRef(new Map());
+  const pendingSyncFilterRef = useRef(null);
+  const pendingClampFilterRef = useRef(null);
+  const rollbackForFilterRef = useRef(null);
+  const prefetchedClampRef = useRef(null);
+
+  useLayoutEffect(() => {
+    filterKeyRef.current = filterKey;
+    pageRef.current = page;
+    if (pendingSyncFilterRef.current !== filterKey) {
+      pendingSyncFilterRef.current = null;
+    }
+    if (pendingClampFilterRef.current !== filterKey) {
+      pendingClampFilterRef.current = null;
+    }
+    if (rollbackForFilterRef.current !== filterKey) {
+      rollbackForFilterRef.current = null;
+    }
+  }, [filterKey, page]);
 
   const selectedChild = useMemo(
     () => childrenList.find((c) => String(c.id) === String(childId)) || null,
@@ -93,6 +111,14 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
     reload,
   } = useAsyncData(
     async (signal) => {
+      const currentKey = `${childId}:${isRead}:${page}`;
+      if (prefetchedClampRef.current && prefetchedClampRef.current.key === currentKey) {
+        const cached = prefetchedClampRef.current.data;
+        prefetchedClampRef.current = null;
+        return cached;
+      }
+      prefetchedClampRef.current = null;
+
       const res = await api.getAlerts({
         childId: childId || undefined,
         isRead: isRead || undefined,
@@ -110,9 +136,38 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
       };
       const items = res.data || [];
 
-      if (items.length === 0 && page > 1 && nextPag.pages > 0) {
-        setPage(nextPag.pages);
-        return undefined;
+      if (nextPag.pages > 0 && page > nextPag.pages) {
+        const targetPage = nextPag.pages;
+        const clampedRes = await api.getAlerts({
+          childId: childId || undefined,
+          isRead: isRead || undefined,
+          page: targetPage,
+          limit: ALERTS_PAGE_SIZE,
+          signal,
+        });
+        if (signal.aborted) return undefined;
+
+        const clampedPag = clampedRes.pagination || {
+          page: targetPage,
+          limit: ALERTS_PAGE_SIZE,
+          total: 0,
+          pages: targetPage,
+        };
+        const clampedResult = {
+          items: clampedRes.data || [],
+          pagination: clampedPag,
+        };
+
+        if (!childId && isRead === 'false') {
+          setGlobalUnreadCount(clampedPag.total);
+          onUnreadCountChange?.(clampedPag.total);
+        }
+        prefetchedClampRef.current = {
+          key: `${childId}:${isRead}:${targetPage}`,
+          data: clampedResult,
+        };
+        setPage(targetPage);
+        return clampedResult;
       }
 
       if (!childId && isRead === 'false') {
@@ -152,9 +207,14 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
     const targetIndex = alerts.findIndex((a) => a.id === alertId);
     const targetAlert = targetIndex >= 0 ? alerts[targetIndex] : null;
     const remainingUnreadOnPage = alerts.filter((a) => !a.is_read && a.id !== alertId).length;
-    const willEmptyTailPage = filterIsUnread && page > 1 && remainingUnreadOnPage === 0;
+    const willEmptyTailPage = filterIsUnread && pageRef.current > 1 && remainingUnreadOnPage === 0;
 
-    inFlightCountRef.current += 1;
+    const prevInFlight = inFlightByFilterRef.current.get(activeFilterKey) || 0;
+    if (prevInFlight === 0 && rollbackForFilterRef.current === activeFilterKey) {
+      rollbackForFilterRef.current = null;
+    }
+    inFlightByFilterRef.current.set(activeFilterKey, prevInFlight + 1);
+
     setError('');
     setBusyAlertIds((prev) => {
       const next = new Set(prev);
@@ -187,13 +247,21 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
 
     try {
       await api.markAlertRead(alertId);
-      pendingSyncRef.current = true;
-      if (willEmptyTailPage) {
-        pendingClampPageRef.current = true;
+      if (filterKeyRef.current === activeFilterKey) {
+        pendingSyncFilterRef.current = activeFilterKey;
+        if (willEmptyTailPage && rollbackForFilterRef.current !== activeFilterKey) {
+          pendingClampFilterRef.current = activeFilterKey;
+        }
+      } else {
+        syncGlobalUnread();
       }
       showToast('Đã đánh dấu cảnh báo đã đọc.', 'success');
     } catch (err) {
       setGlobalUnreadCount((prev) => (prev === null ? null : prev + 1));
+      if (pendingClampFilterRef.current === activeFilterKey) {
+        pendingClampFilterRef.current = null;
+      }
+      rollbackForFilterRef.current = activeFilterKey;
       if (filterKeyRef.current === activeFilterKey) {
         if (filterIsUnread && !willEmptyTailPage && targetAlert) {
           setAlertsState((prev) => {
@@ -219,8 +287,8 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
               : prev.pagination,
           }));
         }
+        setError(formatApiError(err, 'Không đánh dấu đã đọc được.'));
       }
-      setError(formatApiError(err, 'Không đánh dấu đã đọc được.'));
     } finally {
       setBusyAlertIds((prev) => {
         if (!prev.has(alertId)) return prev;
@@ -228,15 +296,32 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
         next.delete(alertId);
         return next;
       });
-      inFlightCountRef.current = Math.max(0, inFlightCountRef.current - 1);
-      if (inFlightCountRef.current === 0 && pendingSyncRef.current) {
-        const shouldClamp = pendingClampPageRef.current;
-        pendingSyncRef.current = false;
-        pendingClampPageRef.current = false;
+      const remaining = Math.max(
+        0,
+        (inFlightByFilterRef.current.get(activeFilterKey) || 1) - 1
+      );
+      const hadRollback = rollbackForFilterRef.current === activeFilterKey;
+      if (remaining === 0) {
+        inFlightByFilterRef.current.delete(activeFilterKey);
+        if (hadRollback) {
+          rollbackForFilterRef.current = null;
+        }
+      } else {
+        inFlightByFilterRef.current.set(activeFilterKey, remaining);
+      }
+
+      if (
+        remaining === 0 &&
+        filterKeyRef.current === activeFilterKey &&
+        pendingSyncFilterRef.current === activeFilterKey
+      ) {
+        const shouldClamp = !hadRollback && pendingClampFilterRef.current === activeFilterKey;
+        pendingSyncFilterRef.current = null;
+        pendingClampFilterRef.current = null;
         syncGlobalUnread();
-        if (shouldClamp && page > 1) {
+        if (shouldClamp && pageRef.current > 1) {
           setPage((p) => Math.max(1, p - 1));
-        } else {
+        } else if (!hadRollback) {
           reload({ silent: true });
         }
       }
@@ -244,6 +329,7 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
   }
 
   async function handleReadAll() {
+    if (busyAlertIds.size > 0) return;
     setMarkingAll(true);
     setError('');
     const targetChildId = childId;
@@ -262,7 +348,7 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
           : 'Đã đánh dấu tất cả cảnh báo là đã đọc.',
         'success'
       );
-      if (page !== 1) {
+      if (pageRef.current !== 1) {
         setPage(1);
       } else {
         await reload();
@@ -282,26 +368,26 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
 
   return (
     <div className="kds-alerts">
-      <div className="kds-page-header">
-        <div>
-          <h1 className="kds-page-header__title">Cảnh báo</h1>
-          <p className="kds-page-header__subtitle">
+      <PageHeader
+        title="Cảnh báo"
+        subtitle={
+          <>
             <strong className="kds-alerts__count kds-num">{pagination.total}</strong> cảnh báo
             {selectedChild ? ` của ${selectedChild.display_name}` : ''}
-          </p>
-        </div>
-        <div className="kds-page-header__actions">
+          </>
+        }
+        actions={
           <Button
             variant="primary"
             className="kds-alerts__read-all-btn"
             onClick={handleReadAll}
-            disabled={markingAll || loading || !hasUnreadInScope}
+            disabled={markingAll || loading || busyAlertIds.size > 0 || !hasUnreadInScope}
           >
             <Icon name="check-circle" size={16} />
             <span className="kds-alerts__read-all-label">{readAllLabel}</span>
           </Button>
-        </div>
-      </div>
+        }
+      />
 
       <ErrorBanner message={error} onRetry={reload} className="kds-alerts__error" />
 
@@ -315,9 +401,6 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
               setPage(1);
             }}
             ariaLabel="Lọc trạng thái đọc"
-            className="kds-alerts__tabs"
-            itemClassName="kds-alerts__tab"
-            activeItemClassName="kds-alerts__tab--active"
           />
 
           <ChildMenu
@@ -364,7 +447,6 @@ export function Alerts({ parent, childrenList = [], onUnreadCountChange }) {
                     action={
                       !alert.is_read ? (
                         <Button
-                          variant="secondary"
                           size="compact"
                           disabled={isBusy || markingAll}
                           onClick={() => handleMarkRead(alert.id)}

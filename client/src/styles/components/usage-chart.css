@@ -14,7 +14,7 @@
   gap: var(--kds-space-2) var(--kds-space-3);
   min-height: 32px;
   font-size: 12px;
-  color: var(--kds-ink-secondary);
+  color: var(--kds-ink-2);
 }
 
 .kds-usage-chart__readout {
@@ -30,19 +30,19 @@
   border-radius: var(--kds-radius-pill);
   background-color: var(--kds-surface-2);
   border: 1px solid var(--kds-border-subtle);
-  color: var(--kds-ink-secondary);
+  color: var(--kds-ink-2);
   font-size: 11px;
   font-weight: 500;
 }
 
 .kds-usage-chart__val {
-  color: var(--kds-ink-primary);
+  color: var(--kds-ink);
   font-size: 14px;
   font-weight: 600;
 }
 
 .kds-usage-chart__meta {
-  color: var(--kds-ink-tertiary);
+  color: var(--kds-ink-3);
 }
 
 .kds-usage-chart__legend {
@@ -51,7 +51,7 @@
   gap: var(--kds-space-3);
   margin-left: auto;
   font-size: 11px;
-  color: var(--kds-ink-tertiary);
+  color: var(--kds-ink-3);
 }
 
 .kds-usage-chart__legend-item {
@@ -103,7 +103,7 @@
 }
 
 .kds-usage-chart__y-axis {
-  fill: var(--kds-ink-tertiary);
+  fill: var(--kds-ink-3);
   font-size: 11px;
   font-weight: 400;
   font-family: var(--kds-font-sans);
@@ -111,7 +111,7 @@
 }
 
 .kds-usage-chart__x-axis {
-  fill: var(--kds-ink-tertiary);
+  fill: var(--kds-ink-3);
   font-size: 11px;
   font-weight: 500;
   font-family: var(--kds-font-sans);
@@ -158,9 +158,13 @@
   outline: none;
 }
 
+.kds-usage-chart__col-bg,
+.kds-usage-chart__col-bg--selected {
+  transition: fill var(--kds-dur-fast) var(--kds-ease-out);
+}
+
 .kds-usage-chart__col-bg {
   fill: transparent;
-  transition: fill var(--kds-dur-fast) var(--kds-ease-out);
 }
 
 .kds-usage-chart__col:hover .kds-usage-chart__col-bg {
@@ -169,7 +173,6 @@
 
 .kds-usage-chart__col-bg--selected {
   fill: var(--kds-chart-col-selected);
-  transition: fill var(--kds-dur-fast) var(--kds-ease-out);
 }
 
 .kds-usage-chart__col:focus-visible .kds-usage-chart__col-bg,
@@ -206,7 +209,7 @@
 }
 
 .kds-usage-chart__seam {
-  fill: var(--kds-surface-1);
+  fill: var(--kds-surface);
   pointer-events: none;
 }
 

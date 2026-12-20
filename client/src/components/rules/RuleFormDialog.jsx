@@ -152,7 +152,6 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
         });
       }
       await onSaved?.({ isEdit: Boolean(editingRule), type: form.type });
-      setSaving(false);
       onClose();
     } catch (err) {
       setFormError(formatApiError(err, 'Lưu quy tắc thất bại.'));

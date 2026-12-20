@@ -6,17 +6,19 @@
   - `--kds-ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1)` for tactile button release, iOS switch thumb glide, checkboxes, and weekday button snaps.
   - `--kds-ease-smooth: cubic-bezier(0.22, 1, 0.36, 1)` for subtle opacity refreshes.
   - Durations: `--kds-dur-fast` (`160ms`), `--kds-dur-base` (`260ms`), `--kds-dur-smooth` (`360ms`).
-- **GPU-composited only:** Animate `transform` and `opacity` (plus color/border/SVG `fill`/`stroke`/`stroke-dashoffset`); never animate layout geometry (`height`, `margin`, `top`).
+- **GPU-composited only & zero idle `will-change`:** Animate `transform` and `opacity` (plus color/border/SVG `fill`/`stroke`/`stroke-dashoffset`); never animate layout geometry (`height`, `margin`, `top`) or keep permanent idle `will-change` on `.kds-segment__thumb` / `.kds-sidebar__indicator`.
 - **Single-layer Bento entrance (no stacked vertical travel):**
-  - `.kds-page-stage` runs an opacity-only `kds-page-enter` (`180ms`, `backwards` fill-mode, **zero `transform`**) so it never doubles vertical travel with `kds-band-rise` and never traps `position: fixed` overlays.
+  - `.kds-page-stage` runs an opacity-only `kds-page-enter` (`180ms`, `backwards`, **zero `transform`**) so it never doubles vertical travel with `kds-band-rise` and never traps `position: fixed` overlays.
   - Bento bands and sheets run `kds-band-rise` (`translateY(10px) -> 0`, `backwards`) with crisp staggers capped at `<= 140ms`.
 - **Data-viz reveals (`RadialQuotaRing`, `UsageChart`, `QuotaBullet`, `AppRanking`, `DailyHeatmap`):**
   - `RadialQuotaRing` transitions `stroke-dashoffset` (`520ms var(--kds-ease-out)`) at constant `opacity: 1`.
-  - `UsageChart` wraps stacked segments in `.kds-usage-chart__bar-group` (`transform-box: fill-box; transform-origin: center bottom;`), keys the animated layer on range/firstDate (`animKey`) so `7 -> 14 -> 30` switches replay all bars cleanly, and uses roving `tabIndex` + Arrow keys.
+  - `UsageChart` wraps stacked segments in `.kds-usage-chart__bar-group` (`transform-box: fill-box; transform-origin: center bottom;`), keys the animated layer on `animKey` so `7 -> 14 -> 30` switches replay cleanly, and uses roving `tabIndex` + Arrow keys.
   - `QuotaBullet` and `AppRanking` use `kds-bar-grow-x`; `DailyHeatmap` scales the entire cell `<g>` (`1.045`, `transform-box: fill-box; transform-origin: center;`) on hover.
-- **Sliding indicators without first-paint fly-in (`Sidebar.jsx`, `SegmentedControl.jsx`):** Measure active geometry via `getBoundingClientRect()` deltas (avoiding Windows 125%/150% DPI integer `offsetLeft` drift) + `ResizeObserver` + `document.fonts?.ready`, snap without transition on initial mount / font settle / resize, and arm smooth transitions afterward.
+- **Sliding indicators without first-paint fly-in or microtask cancellation (`Sidebar.jsx`, `SegmentedControl.jsx`):**
+  - Measure active geometry via `getBoundingClientRect()` deltas (avoiding Windows 125%/150% DPI integer `offsetLeft` drift).
+  - In `SegmentedControl`, split `[activeIndex, optionsKey]` `useLayoutEffect` (`measure(isSelectionChange)`) from a mount-only `useEffect(..., [])` that registers `document.fonts?.ready` once and skips `ResizeObserver`'s initial `firstCallback`, bailing out without clobbering `animated` when `left`/`width` are unchanged — otherwise a resolved `fonts.ready` microtask strips `.kds-segment__thumb--animated` before paint.
 - **Overlay exits without ARIA/Tab leaks:**
   - Portaled `<SelectMenu>`, `<ChildMenu>`, and `<AccountMenu>` open in `220ms` and exit in `150ms`; `<Dialog>` opens in `280ms` and exits in `180ms`; `<Toast>` auto-dismisses at `3200ms` with a `200ms` exit.
   - Omit `role` and `aria-modal` and apply `inert` + `aria-hidden="true"` + `pointer-events: none` immediately when closing.
-- **Ban `opacity` keyframe animations on persistent unread badges:** Never attach `opacity: 0 -> 1` keyframes to `.kds-sidebar__count` or `.kds-header__bell-badge`; keep persistent Rose-Coral `#e11d48` badges static `opacity: 1`. See [[codebase/frontend-css-and-fonts-gotchas]].
-- **Tactile micro-feedback & reduced motion:** Optional `Card` pointer spotlight (`--mx`/`--my`) + hover lift, centered `.kds-btn:active` `scale(0.97)` (no `translateY`), iOS `.kds-switch__track` (`overflow: hidden`) with spring thumb glide, `260ms` unread->read fade (`alert-item.css`), and global `prefers-reduced-motion: reduce` collapsing all durations/delays/iterations.
+- **Ban `opacity` keyframe animations on persistent unread badges:** Keep `.kds-sidebar__count` and `.kds-header__bell-badge` static `#e11d48` `opacity: 1`. See [[codebase/frontend-css-and-fonts-gotchas]].
+- **Tactile micro-feedback & reduced motion:** Centered `.kds-btn:active` `scale(0.97)` (no `translateY`), iOS `.kds-switch__track` (`overflow: hidden`) with spring thumb glide, `260ms` unread->read fade (`alert-item.css`), and `prefers-reduced-motion: reduce` setting `scroll-behavior: auto !important` + `.kds-banner[role="status"]:not(.kds-banner--ok)::before { animation: none !important; }` so pulse dots stay solid `opacity: 1`.

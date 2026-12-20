@@ -14,13 +14,9 @@
   --kds-glass-bg: rgba(255, 255, 255, 0.80);
   --kds-glass-popover: rgba(255, 255, 255, 0.94);
   --kds-glass-blur: blur(18px) saturate(170%);
-  --kds-inset: #f8fafc;
   --kds-subtle-band: #f8fafc;
   --kds-unread-bg: #f0f6ff;
   --kds-row-hover: #f8fafc;
-
-  /* Compatibility surface alias */
-  --kds-surface-1: var(--kds-surface);
 
   /* 2. Translucent Borders & Control Strokes */
   --kds-border: rgba(15, 23, 42, 0.075);
@@ -36,18 +32,12 @@
   --kds-ink-3: #64748b;
   --kds-ink-muted: #94a3b8;
 
-  /* Compatibility ink aliases */
-  --kds-ink-primary: var(--kds-ink);
-  --kds-ink-secondary: var(--kds-ink-2);
-  --kds-ink-tertiary: var(--kds-ink-3);
-
   /* 4. Vibrant-Calm Cobalt-Indigo Brand Palette */
   --kds-accent: #2563eb;
   --kds-accent-hover: #1d4ed8;
   --kds-accent-grad: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
   --kds-accent-ink: #ffffff;
   --kds-accent-text: #1d4ed8;
-  --kds-accent-badge-ink: #1d4ed8;
   --kds-accent-soft: #eff6ff;
   --kds-accent-border: rgba(37, 99, 235, 0.20);
   --kds-accent-glow: rgba(37, 99, 235, 0.08);
@@ -62,14 +52,12 @@
   --kds-warn-ink: #b45309;
   --kds-warn-soft: #fffbeb;
   --kds-warn-border: rgba(245, 158, 11, 0.28);
-  --kds-warn-text: var(--kds-warn-ink);
 
   --kds-danger: #e11d48;
   --kds-danger-ink: #be123c;
   --kds-danger-soft: #fff1f2;
   --kds-danger-soft-hover: #ffe4e6;
   --kds-danger-border: rgba(225, 29, 72, 0.24);
-  --kds-danger-text: var(--kds-danger-ink);
 
   /* 6. Chart & Quota Telemetry Tokens */
   --kds-chart-base: #3b82f6;

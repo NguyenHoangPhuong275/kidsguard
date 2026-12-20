@@ -1,63 +1,37 @@
-import {
-  buildPagination,
-  getPaginationOffset,
-  normalizeIds,
-  requireOwnedChild,
-} from '../lib/db-helpers.js';
+import { normalizeIds, queryPaginatedList } from '../lib/db-helpers.js';
 import { AppError } from '../lib/errors.js';
 
 const ALERT_ID_FIELDS = ['id', 'parent_id', 'child_id', 'device_id', 'rule_id'];
 
 export async function listAlerts(pool, { parentId, childId, isRead, page = 1, limit = 20 }) {
-  const conditions = ['a.parent_id = $1'];
-  const params = [parentId];
-
-  if (childId) {
-    await requireOwnedChild(pool, { parentId, childId, preset: 'id' });
-    params.push(childId);
-    conditions.push(`a.child_id = $${params.length}`);
-  }
+  const extraConditions = [];
+  const extraParams = [];
 
   if (isRead === 'true' || isRead === 'false') {
-    params.push(isRead === 'true');
-    conditions.push(`a.is_read = $${params.length}`);
+    extraConditions.push((idx) => `a.is_read = $${idx}`);
+    extraParams.push(isRead === 'true');
   }
 
-  const whereSql = conditions.join(' AND ');
-  const offset = getPaginationOffset(page, limit);
-
-  const rowsRes = await pool.query(
-    `SELECT a.id, a.parent_id, a.child_id, c.display_name AS child_name, c.is_demo AS child_is_demo,
-            a.device_id, a.rule_id, a.type, a.severity, a.message, a.metadata,
-            a.is_read, a.read_at, a.created_at,
-            COUNT(*) OVER()::int AS total_count
-     FROM alerts a
-     JOIN children c ON c.id = a.child_id
-     WHERE ${whereSql}
-     ORDER BY a.is_read ASC, a.created_at DESC, a.id DESC
-     LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-    [...params, limit, offset]
-  );
-
-  let total;
-  if (rowsRes.rows.length > 0) {
-    total = rowsRes.rows[0].total_count;
-  } else if (page > 1) {
-    const countRes = await pool.query(
-      `SELECT COUNT(*)::int AS total FROM alerts a WHERE ${whereSql}`,
-      params
-    );
-    total = countRes.rows[0]?.total ?? 0;
-  } else {
-    total = 0;
-  }
-
-  return {
-    data: rowsRes.rows.map(({ total_count: _totalCount, ...row }) =>
-      normalizeIds(row, ALERT_ID_FIELDS)
-    ),
-    pagination: buildPagination({ page, limit, total }),
-  };
+  return queryPaginatedList(pool, {
+    table: 'alerts',
+    alias: 'a',
+    parentId,
+    childId,
+    extraConditions,
+    extraParams,
+    pageColumns: `a.id, a.parent_id, a.child_id, a.device_id, a.rule_id,
+                  a.type, a.severity, a.message, a.metadata,
+                  a.is_read, a.read_at, a.created_at`,
+    outerColumns: `p.id, p.parent_id, p.child_id, c.display_name AS child_name,
+                   c.is_demo AS child_is_demo, p.device_id, p.rule_id, p.type,
+                   p.severity, p.message, p.metadata, p.is_read, p.read_at, p.created_at`,
+    outerJoinSql: 'LEFT JOIN children c ON c.id = p.child_id',
+    orderBySql: 'a.is_read ASC, a.created_at DESC, a.id DESC',
+    outerOrderBySql: 'p.is_read ASC, p.created_at DESC, p.id DESC',
+    page,
+    limit,
+    idFields: ALERT_ID_FIELDS,
+  });
 }
 
 export async function markAlertRead(pool, { parentId, alertId }) {

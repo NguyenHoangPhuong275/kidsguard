@@ -10,7 +10,7 @@ export function registerRulesRoutes(app, { db, guards }) {
   app.get(
     '/api/rules',
     {
-      preHandler: guards.requireAuth,
+      onRequest: guards.requireAuth,
       schema: { querystring: listRulesQuerySchema },
     },
     async (request) => {
@@ -25,7 +25,7 @@ export function registerRulesRoutes(app, { db, guards }) {
   app.post(
     '/api/rules',
     {
-      preHandler: guards.requireAuthenticatedMutation,
+      onRequest: guards.requireAuthenticatedMutation,
       schema: { body: createRuleBodySchema },
     },
     async (request, reply) => {
@@ -41,7 +41,7 @@ export function registerRulesRoutes(app, { db, guards }) {
   app.patch(
     '/api/rules/:id',
     {
-      preHandler: guards.requireAuthenticatedMutation,
+      onRequest: guards.requireAuthenticatedMutation,
       schema: { params: idParamSchema, body: updateRuleBodySchema },
     },
     async (request) => {
@@ -58,7 +58,7 @@ export function registerRulesRoutes(app, { db, guards }) {
   app.delete(
     '/api/rules/:id',
     {
-      preHandler: guards.requireAuthenticatedMutation,
+      onRequest: guards.requireAuthenticatedMutation,
       schema: { params: idParamSchema },
     },
     async (request, reply) => {

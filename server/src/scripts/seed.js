@@ -4,17 +4,30 @@ import { loadConfig } from '../config.js';
 import { createDbPool } from '../db.js';
 import { seedDemoForParentIfNeeded } from '../services/demo-seed.js';
 
+const POSITIVE_ID_RE = /^[1-9]\d*$/;
+
 function parseArgs(argv) {
   const args = { email: null, parentId: null, force: false };
   for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === '--email' && argv[i + 1]) {
-      args.email = argv[i + 1].trim();
+    const flag = argv[i];
+    if (flag === '--email') {
+      const val = argv[i + 1]?.trim();
+      if (!val || val.startsWith('--')) {
+        throw new Error('Missing value for --email');
+      }
+      args.email = val;
       i += 1;
-    } else if (argv[i] === '--parent-id' && argv[i + 1]) {
-      args.parentId = argv[i + 1].trim();
+    } else if (flag === '--parent-id') {
+      const val = argv[i + 1]?.trim();
+      if (!val || !POSITIVE_ID_RE.test(val)) {
+        throw new Error('--parent-id must be a positive integer');
+      }
+      args.parentId = val;
       i += 1;
-    } else if (argv[i] === '--force') {
+    } else if (flag === '--force') {
       args.force = true;
+    } else {
+      throw new Error(`Unknown CLI flag: ${flag}`);
     }
   }
   return args;
@@ -29,9 +42,21 @@ if (isCliEntry) {
     console.error('Refusing to seed demo data when DEMO_MODE=false.');
     process.exit(1);
   }
-  const { email, parentId, force } = parseArgs(process.argv.slice(2));
+  let parsedArgs;
+  try {
+    parsedArgs = parseArgs(process.argv.slice(2));
+  } catch (err) {
+    console.error(err.message);
+    console.error(
+      'Usage: node src/scripts/seed.js --email <parent@example.com> | --parent-id <id> [--force]'
+    );
+    process.exit(1);
+  }
+  const { email, parentId, force } = parsedArgs;
   if (!email && !parentId) {
-    console.error('Usage: node src/scripts/seed.js --email <parent@example.com> | --parent-id <id> [--force]');
+    console.error(
+      'Usage: node src/scripts/seed.js --email <parent@example.com> | --parent-id <id> [--force]'
+    );
     process.exit(1);
   }
 

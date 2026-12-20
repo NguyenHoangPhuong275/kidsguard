@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../client/src/api/client.js';
@@ -18,8 +18,11 @@ import {
   formatDevicePlatform,
   formatDuration,
   formatRuleParts,
+  getAlertSeverityTone,
+  getAppLimitStatus,
   hasDemoLabel,
   ISO_WEEKDAYS,
+  partitionChildrenByDemo,
   RULE_TYPE_LABELS,
 } from '../../client/src/utils/format.js';
 
@@ -38,7 +41,7 @@ describe('Dashboard pages (Overview, Children, Rules, Alerts, Settings, Login)',
     expect(screen.getByRole('alert')).toHaveTextContent(/đã bị hủy/i);
   });
 
-  it('Overview renders real_children and demo_children strictly separated', async () => {
+  it('Overview renders real_children and demo_children strictly separated with real unread count summed', async () => {
     const onUnread = vi.fn();
     vi.spyOn(api, 'getOverview').mockResolvedValue({
       date: '2026-12-20',
@@ -65,7 +68,7 @@ describe('Dashboard pages (Overview, Children, Rules, Alerts, Settings, Login)',
           today_launches: 3,
           daily_limit_minutes: 60,
           top_app: { app_name: 'Duolingo', foreground_seconds: 1800 },
-          unread_alerts_count: 0,
+          unread_alerts_count: 2,
         },
       ],
       demo_children: [
@@ -81,11 +84,36 @@ describe('Dashboard pages (Overview, Children, Rules, Alerts, Settings, Login)',
           unread_alerts_count: 1,
         },
       ],
-      unread_alerts_count: 1,
-      recent_alerts: [],
+      unread_alerts_count: 3,
+      recent_alerts: [
+        {
+          id: 'a1',
+          type: 'blocked_app_used',
+          severity: 'critical',
+          message: 'Bé Thật mở TikTok',
+          is_read: false,
+          created_at: '2026-12-20T09:00:00.000Z',
+        },
+        {
+          id: 'a2',
+          type: 'daily_limit_exceeded',
+          severity: 'warning',
+          message: 'Gần vượt hạn ngày',
+          is_read: true,
+          created_at: '2026-12-20T08:00:00.000Z',
+        },
+        {
+          id: 'a3',
+          type: 'device_offline',
+          severity: 'info',
+          message: 'Thông tin đồng bộ',
+          is_read: true,
+          created_at: '2026-12-20T07:00:00.000Z',
+        },
+      ],
     });
 
-    render(
+    const { container } = render(
       <MemoryRouter>
         <Overview onUnreadCountChange={onUnread} />
       </MemoryRouter>
@@ -95,9 +123,134 @@ describe('Dashboard pages (Overview, Children, Rules, Alerts, Settings, Login)',
       expect(screen.getByText('Bé Thật')).toBeInTheDocument();
       expect(screen.getByText('Minh Anh (Demo)')).toBeInTheDocument();
     });
-    expect(screen.getByRole('heading', { name: 'Hồ sơ trẻ thật' })).toBeInTheDocument();
+    const realHeroHeading = screen.getByRole('heading', { name: 'Hồ sơ trẻ thật' });
+    expect(realHeroHeading).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Dữ liệu mẫu (Demo)' })).toBeInTheDocument();
-    expect(onUnread).toHaveBeenCalledWith(1);
+
+    // P0 #1: Real cohort "Cảnh báo" tile must sum real_children unread_alerts_count (2), NOT default to 0
+    const realHeroCard = realHeroHeading.closest('.kds-overview__hero-card');
+    const alertTile = within(realHeroCard).getByText('Cảnh báo').closest('.kds-overview__stat-tile');
+    expect(alertTile).toHaveTextContent('2');
+    expect(alertTile).toHaveClass('kds-overview__stat-tile--danger');
+
+    // LiveAlertsFeedCard maps critical -> danger, warning -> warn, info -> accent
+    expect(container.querySelector('.kds-overview__tl-dot--danger')).toBeInTheDocument();
+    expect(container.querySelector('.kds-overview__tl-dot--warn')).toBeInTheDocument();
+    expect(container.querySelector('.kds-overview__tl-dot--accent')).toBeInTheDocument();
+    expect(onUnread).toHaveBeenCalledWith(3);
+  });
+
+  it('Overview covers !hasReal && hasDemo, hasReal && !hasDemo, and !hasReal && !hasDemo cohort branches', async () => {
+    const emptySummary = {
+      children_count: 0,
+      total_foreground_seconds: 0,
+      total_launches: 0,
+      over_limit_count: 0,
+    };
+    const sampleRealChild = {
+      id: '10',
+      display_name: 'Bé Thật',
+      is_demo: false,
+      primary_source: 'mock',
+      today_foreground_seconds: 3600,
+      today_launches: 4,
+      daily_limit_minutes: 90,
+      top_app: null,
+      unread_alerts_count: 1,
+    };
+    const sampleDemoChild = {
+      id: '11',
+      display_name: 'Minh Anh (Demo)',
+      is_demo: true,
+      primary_source: 'mock',
+      today_foreground_seconds: 5400,
+      today_launches: 8,
+      daily_limit_minutes: 90,
+      top_app: { app_name: 'YouTube', foreground_seconds: 3600 },
+      unread_alerts_count: 2,
+    };
+
+    // 1. !hasReal && hasDemo
+    const spy = vi.spyOn(api, 'getOverview').mockResolvedValueOnce({
+      date: '2026-12-20',
+      timezone: 'Asia/Ho_Chi_Minh',
+      real_summary: emptySummary,
+      demo_summary: {
+        children_count: 1,
+        total_foreground_seconds: 5400,
+        total_launches: 8,
+        over_limit_count: 0,
+      },
+      real_children: [],
+      demo_children: [sampleDemoChild],
+      unread_alerts_count: 2,
+      recent_alerts: [],
+    });
+
+    const first = render(
+      <MemoryRouter>
+        <Overview />
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Dữ liệu mẫu (Demo)' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Quản lý dữ liệu mẫu/i })).toBeInTheDocument();
+    });
+    expect(screen.getByText('Sẵn sàng')).toBeInTheDocument();
+    first.unmount();
+
+    // 2. hasReal && !hasDemo
+    spy.mockResolvedValueOnce({
+      date: '2026-12-20',
+      timezone: 'Asia/Ho_Chi_Minh',
+      real_summary: {
+        children_count: 1,
+        total_foreground_seconds: 3600,
+        total_launches: 4,
+        over_limit_count: 0,
+      },
+      demo_summary: emptySummary,
+      real_children: [sampleRealChild],
+      demo_children: [],
+      unread_alerts_count: 1,
+      recent_alerts: [],
+    });
+
+    const second = render(
+      <MemoryRouter>
+        <Overview />
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Hồ sơ trẻ thật' })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('heading', { name: 'Dữ liệu mẫu (Demo)' })).not.toBeInTheDocument();
+    expect(screen.getByText('Chưa có ứng dụng')).toBeInTheDocument();
+    second.unmount();
+
+    // 3. !hasReal && !hasDemo
+    spy.mockResolvedValueOnce({
+      date: '2026-12-20',
+      timezone: 'Asia/Ho_Chi_Minh',
+      real_summary: emptySummary,
+      demo_summary: emptySummary,
+      real_children: [],
+      demo_children: [],
+      unread_alerts_count: 0,
+      recent_alerts: [],
+    });
+
+    const third = render(
+      <MemoryRouter>
+        <Overview />
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Hồ sơ trẻ thật' })).toBeInTheDocument();
+      expect(screen.getByText('Chưa có cảnh báo nào')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('link', { name: /Quản lý dữ liệu mẫu/i })).not.toBeInTheDocument();
+    third.unmount();
   });
 
   it('Children renders cards with badges, zero native selects in ChildFormDialog, and validates with noValidate', async () => {
@@ -419,6 +572,346 @@ describe('Dashboard pages (Overview, Children, Rules, Alerts, Settings, Login)',
     fireEvent.change(emailInput, { target: { value: 'parent@example.com' } });
     expect(confirmBtn).not.toBeDisabled();
   });
+
+  it('Settings optimistically disables demo cleanup and sets badge to 0 hồ sơ immediately before childrenList updates', async () => {
+    const parent = {
+      id: '1',
+      email: 'parent@example.com',
+      name: 'Phụ huynh',
+      timezone: 'Asia/Ho_Chi_Minh',
+    };
+    const onDataMutated = vi.fn();
+    vi.spyOn(api, 'deleteDemoData').mockResolvedValue({ deleted_children_count: 2 });
+
+    const withDemoChildren = [
+      { id: '1', display_name: 'Bé Thật', is_demo: false },
+      { id: '2', display_name: 'Minh Anh (Demo)', is_demo: true },
+      { id: '3', display_name: 'Gia Huy (Demo)', is_demo: true },
+    ];
+
+    const { rerender } = render(
+      <ToastProvider>
+        <MemoryRouter>
+          <Settings
+            parent={parent}
+            childrenList={withDemoChildren}
+            onDataMutated={onDataMutated}
+          />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    expect(screen.getByText('2 hồ sơ')).toBeInTheDocument();
+    const deleteDemoBtn = screen.getByRole('button', { name: /Xóa dữ liệu demo/i });
+    expect(deleteDemoBtn).not.toBeDisabled();
+
+    fireEvent.click(deleteDemoBtn);
+    const dialog = screen.getByRole('dialog', { name: /Xác nhận xóa dữ liệu demo/i });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Xóa dữ liệu demo' }));
+
+    // BEFORE childrenList prop updates (withDemoChildren still has 2 demo rows), optimistic state MUST persist
+    await waitFor(() => {
+      expect(onDataMutated).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('0 hồ sơ')).toBeInTheDocument();
+      expect(deleteDemoBtn).toBeDisabled();
+    });
+    expect(screen.getByText(/Không còn hồ sơ mẫu nào trong tài khoản/i)).toBeInTheDocument();
+
+    // Once async refresh updates childrenList to 0 demo children, state stays cleanly disabled
+    rerender(
+      <ToastProvider>
+        <MemoryRouter>
+          <Settings
+            parent={parent}
+            childrenList={[{ id: '1', display_name: 'Bé Thật', is_demo: false }]}
+            onDataMutated={onDataMutated}
+          />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+    expect(screen.getByText('0 hồ sơ')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Xóa dữ liệu demo/i })).toBeDisabled();
+  });
+
+  it('Rules guards toggle resolve and reject against mid-PATCH filterChildId switch without dropping child B fetch', async () => {
+    const childARule = {
+      id: '301',
+      child_id: '10',
+      child_name: 'Bé A',
+      child_is_demo: false,
+      type: 'daily_limit',
+      target_package: null,
+      config: { minutes: 60, days: [1, 2, 3, 4, 5, 6, 7] },
+      enabled: true,
+    };
+    const childBRule = {
+      id: '401',
+      child_id: '20',
+      child_name: 'Bé B',
+      child_is_demo: false,
+      type: 'app_block',
+      target_package: 'com.zhiliaoapp.musically',
+      config: {},
+      enabled: true,
+    };
+    const children = [
+      { id: '10', display_name: 'Bé A', is_demo: false },
+      { id: '20', display_name: 'Bé B', is_demo: false },
+    ];
+
+    let resolveChildBFetch;
+    const getRulesSpy = vi.spyOn(api, 'getRules').mockImplementation((childId) => {
+      if (childId === '20') {
+        return new Promise((resolve) => {
+          resolveChildBFetch = resolve;
+        });
+      }
+      return Promise.resolve({ data: [childARule] });
+    });
+
+    let resolvePatch;
+    let rejectPatch;
+    const updateRuleSpy = vi
+      .spyOn(api, 'updateRule')
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePatch = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectPatch = reject;
+          })
+      );
+
+    // Case 1: PATCH resolves after filter switched from A -> B while GET B is still pending
+    const first = render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/rules?childId=10']}>
+          <Rules childrenList={children} />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    const switchA = await screen.findByRole('switch', {
+      name: /Tắt quy tắc Giới hạn ngày của Bé A/i,
+    });
+    fireEvent.click(switchA);
+    expect(updateRuleSpy).toHaveBeenCalledTimes(1);
+
+    // Switch filter to Bé B while PATCH A is in-flight
+    fireEvent.click(screen.getByRole('combobox', { name: 'Lọc quy tắc theo trẻ' }));
+    fireEvent.click(screen.getByRole('option', { name: /Bé B/i }));
+    await waitFor(() => {
+      expect(getRulesSpy).toHaveBeenCalledWith('20', expect.any(Object));
+    });
+
+    // PATCH A resolves BEFORE GET B resolves: must NOT bump seqRef and drop GET B
+    resolvePatch({ data: { ...childARule, enabled: false } });
+    await waitFor(() => {
+      expect(screen.getByText(/Đã tắt quy tắc Giới hạn ngày/i)).toBeInTheDocument();
+    });
+
+    resolveChildBFetch({ data: [childBRule] });
+    await waitFor(() => {
+      expect(screen.getByText('com.zhiliaoapp.musically')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('heading', { name: 'Bé A' })).not.toBeInTheDocument();
+    expect(getRulesSpy).toHaveBeenCalledTimes(2);
+    first.unmount();
+
+    // Case 2: PATCH rejects after filter switched from A -> B while GET B is still pending
+    let resolveChildBFetch2;
+    getRulesSpy.mockImplementation((childId) => {
+      if (childId === '20') {
+        return new Promise((resolve) => {
+          resolveChildBFetch2 = resolve;
+        });
+      }
+      return Promise.resolve({ data: [childARule] });
+    });
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/rules?childId=10']}>
+          <Rules childrenList={children} />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    const switchA2 = await screen.findByRole('switch', {
+      name: /Tắt quy tắc Giới hạn ngày của Bé A/i,
+    });
+    fireEvent.click(switchA2);
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'Lọc quy tắc theo trẻ' }));
+    fireEvent.click(screen.getByRole('option', { name: /Bé B/i }));
+    await waitFor(() => {
+      expect(resolveChildBFetch2).toBeTypeOf('function');
+    });
+
+    await act(async () => {
+      rejectPatch(new Error('Network fail'));
+      await Promise.resolve();
+      resolveChildBFetch2({ data: [childBRule] });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('com.zhiliaoapp.musically')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('heading', { name: 'Bé A' })).not.toBeInTheDocument();
+  });
+
+  it('Alerts disables mark-all while single PATCH is in-flight, guards filter switches, prevents false tail-page clamp on rollback, and clamps out-of-range pages inline', async () => {
+    const makeAlert = (id, msg, isRead = false) => ({
+      id,
+      child_id: '10',
+      child_name: 'Minh Anh',
+      child_is_demo: false,
+      type: 'daily_limit_exceeded',
+      severity: 'warning',
+      message: msg,
+      is_read: isRead,
+      created_at: '2026-12-20T10:00:00.000Z',
+    });
+
+    const p1Item = makeAlert('a1', 'Cảnh báo trang 1');
+    const p2ItemA = makeAlert('a2', 'Cảnh báo trang 2 A');
+    const p2ItemB = makeAlert('a3', 'Cảnh báo trang 2 B');
+
+    let serverPage2Empty = false;
+    const getAlertsSpy = vi.spyOn(api, 'getAlerts').mockImplementation(async (params) => {
+      if (params?.limit === 1) {
+        return { data: [], pagination: { page: 1, limit: 1, total: 3, pages: 3 } };
+      }
+      if (params?.isRead === 'false' && params?.page === 2) {
+        if (serverPage2Empty) {
+          return { data: [], pagination: { page: 2, limit: 20, total: 1, pages: 1 } };
+        }
+        return {
+          data: [p2ItemA, p2ItemB],
+          pagination: { page: 2, limit: 20, total: 3, pages: 2 },
+        };
+      }
+      if (params?.isRead === 'false' && params?.page === 1) {
+        return {
+          data: [p1Item],
+          pagination: { page: 1, limit: 20, total: serverPage2Empty ? 1 : 3, pages: serverPage2Empty ? 1 : 2 },
+        };
+      }
+      return {
+        data: [p1Item],
+        pagination: { page: params?.page || 1, limit: 20, total: 3, pages: 2 },
+      };
+    });
+
+    let rejectA;
+    let resolveB;
+    vi.spyOn(api, 'markAlertRead')
+      .mockImplementationOnce(
+        () =>
+          new Promise((_res, rej) => {
+            rejectA = rej;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((res) => {
+            resolveB = res;
+          })
+      );
+
+    const { container } = render(
+      <ToastProvider>
+        <MemoryRouter>
+          <Alerts
+            parent={{ timezone: 'Asia/Ho_Chi_Minh' }}
+            childrenList={[{ id: '10', display_name: 'Minh Anh', is_demo: false }]}
+          />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    await screen.findByText('Cảnh báo trang 1');
+
+    // Switch to "Chưa đọc" and go to Page 2 (2 items: A & B)
+    fireEvent.click(screen.getByRole('button', { name: 'Chưa đọc' }));
+    await screen.findByText('Trang 1 / 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
+    await screen.findByText('Cảnh báo trang 2 A');
+    expect(screen.getByText('Cảnh báo trang 2 B')).toBeInTheDocument();
+
+    const readAllBtn = screen.getByRole('button', { name: /Đánh dấu tất cả đã đọc/i });
+    expect(readAllBtn).not.toBeDisabled();
+
+    // Start concurrent PATCH on A, then on tail item B (scope to list to exclude SegmentedControl "Đã đọc" tab)
+    const alertsList = container.querySelector('.kds-alerts__list');
+    const markBtns = within(alertsList).getAllByRole('button', { name: 'Đã đọc' });
+    fireEvent.click(markBtns[0]);
+    // P0 #5: handleReadAll must be disabled while busyAlertIds.size > 0
+    expect(readAllBtn).toBeDisabled();
+
+    fireEvent.click(within(alertsList).getByRole('button', { name: 'Đã đọc' }));
+
+    // B resolves first (sets pendingClamp), then A FAILS (must clear pendingClamp & restore A!)
+    resolveB({ data: { id: 'a3', is_read: true } });
+    await waitFor(() => {
+      expect(screen.getByText(/Đã đánh dấu cảnh báo đã đọc/i)).toBeInTheDocument();
+    });
+
+    rejectA(new Error('Lỗi đánh dấu A'));
+    await waitFor(() => {
+      expect(screen.getByText('Lỗi đánh dấu A')).toBeInTheDocument();
+    });
+    // Must stay on page 2 (NOT wrongly clamped to page 1!) and restore item A
+    expect(screen.getByText('Trang 2 / 2')).toBeInTheDocument();
+    expect(screen.getByText('Cảnh báo trang 2 A')).toBeInTheDocument();
+    expect(readAllBtn).not.toBeDisabled();
+
+    // P1 #12: Inline clamping when page > nextPag.pages fetches page 1 inline with ZERO empty flash
+    serverPage2Empty = true;
+    const callsBeforeRetry = getAlertsSpy.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: /Thử lại/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Cảnh báo trang 1')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Không có cảnh báo nào')).not.toBeInTheDocument();
+    // Exactly 2 calls for inline clamp (page 2 empty -> inline page 1), zero redundant 3rd fetch!
+    const callsAfterClamp = getAlertsSpy.mock.calls
+      .slice(callsBeforeRetry)
+      .filter((args) => args[0]?.limit !== 1);
+    expect(callsAfterClamp).toHaveLength(2);
+    expect(callsAfterClamp[0][0]).toMatchObject({ page: 2, isRead: 'false' });
+    expect(callsAfterClamp[1][0]).toMatchObject({ page: 1, isRead: 'false' });
+
+    // P0 #5: Filter switch while PATCH is in-flight must NOT decrement new tab's page or abort its load
+    let resolveStalePatch;
+    vi.spyOn(api, 'markAlertRead').mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          resolveStalePatch = res;
+        })
+    );
+    fireEvent.click(
+      within(container.querySelector('.kds-alerts__list')).getByRole('button', { name: 'Đã đọc' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Tất cả' }));
+    await screen.findByText('Trang 1 / 2');
+
+    const callsBeforeStaleResolve = getAlertsSpy.mock.calls.length;
+    resolveStalePatch({ data: { id: 'a1', is_read: true } });
+    await waitFor(() => {
+      expect(screen.getByText('Trang 1 / 2')).toBeInTheDocument();
+    });
+    // Must not trigger a list reload on the new "Tất cả" tab (only background global unread limit:1 sync)
+    const listReloadsAfterStale = getAlertsSpy.mock.calls
+      .slice(callsBeforeStaleResolve)
+      .filter((args) => args[0]?.limit !== 1);
+    expect(listReloadsAfterStale).toHaveLength(0);
+  });
 });
 
 describe('Dialog component', () => {
@@ -601,5 +1094,56 @@ describe('format.js utilities', () => {
     expect(formatChildStatus('custom')).toBe('custom');
     expect(formatChildStatus('')).toBe('');
     expect(formatChildStatus(undefined)).toBe('');
+  });
+
+  it('maps alert severity tones, partitions children by demo flag, and computes app limit status badges', () => {
+    expect(getAlertSeverityTone('critical')).toBe('danger');
+    expect(getAlertSeverityTone('warning')).toBe('warn');
+    expect(getAlertSeverityTone('info')).toBe('accent');
+    expect(getAlertSeverityTone(undefined)).toBe('accent');
+
+    const partitioned = partitionChildrenByDemo([
+      { id: '1', is_demo: false },
+      { id: '2', is_demo: true },
+      { id: '3', is_demo: false },
+    ]);
+    expect(partitioned.realChildren.map((c) => c.id)).toEqual(['1', '3']);
+    expect(partitioned.demoChildren.map((c) => c.id)).toEqual(['2']);
+    expect(partitionChildrenByDemo([])).toEqual({ realChildren: [], demoChildren: [] });
+
+    expect(
+      getAppLimitStatus(
+        { is_watched: true, limit_minutes: 30, foreground_seconds: 2400 },
+        { watchedLabel: 'App cần cảnh báo' }
+      )
+    ).toEqual({
+      limitSeconds: 1800,
+      isOverLimit: true,
+      badge: { label: 'App cần cảnh báo', tone: 'danger' },
+    });
+
+    expect(
+      getAppLimitStatus({ is_watched: false, limit_minutes: 30, foreground_seconds: 2400 })
+    ).toEqual({
+      limitSeconds: 1800,
+      isOverLimit: true,
+      badge: { label: 'Vượt 30p', tone: 'danger' },
+    });
+
+    expect(
+      getAppLimitStatus({ is_watched: false, limit_minutes: 30, foreground_seconds: 1200 })
+    ).toEqual({
+      limitSeconds: 1800,
+      isOverLimit: false,
+      badge: { label: 'Hạn 30p', tone: 'neutral' },
+    });
+
+    expect(
+      getAppLimitStatus({ is_watched: false, limit_minutes: null, foreground_seconds: 1200 })
+    ).toEqual({
+      limitSeconds: 0,
+      isOverLimit: false,
+      badge: null,
+    });
   });
 });

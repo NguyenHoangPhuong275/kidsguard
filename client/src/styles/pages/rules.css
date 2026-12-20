@@ -288,7 +288,6 @@
   background: var(--kds-accent-grad);
   border-color: transparent;
   color: var(--kds-accent-ink);
-  font-weight: 500;
   box-shadow: 0 2px 8px var(--kds-accent-glow);
 }
 
@@ -373,7 +372,7 @@
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 640px) {
   .kds-rules__summary-strip {
     padding: 12px 14px;
     gap: 8px 12px;

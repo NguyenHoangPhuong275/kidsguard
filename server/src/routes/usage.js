@@ -6,7 +6,7 @@ export function registerUsageRoutes(app, { db, guards }) {
   app.get(
     '/api/children/:id/usage',
     {
-      preHandler: guards.requireAuth,
+      onRequest: guards.requireAuth,
       schema: { params: idParamSchema, querystring: childUsageQuerySchema },
     },
     async (request) => {
@@ -25,7 +25,7 @@ export function registerUsageRoutes(app, { db, guards }) {
   app.get(
     '/api/children/:id/apps',
     {
-      preHandler: guards.requireAuth,
+      onRequest: guards.requireAuth,
       schema: { params: idParamSchema, querystring: childAppsQuerySchema },
     },
     async (request) => {

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
-import { createPkceChallenge } from '../lib/crypto.js';
+import { createPkceChallenge, timingSafeEqualStrings } from '../lib/crypto.js';
 import { AppError } from '../lib/errors.js';
+import { isValidHttpUrl } from '../lib/validation.js';
 
 const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
@@ -98,7 +99,7 @@ export function validateIdTokenClaims(
   if (!ALLOWED_ISSUERS.has(payload.iss)) {
     throw new AppError(401, 'INVALID_ID_TOKEN', 'Issuer của Google ID token không hợp lệ.');
   }
-  if (payload.aud !== clientId) {
+  if (typeof clientId !== 'string' || !clientId.trim() || payload.aud !== clientId) {
     throw new AppError(401, 'INVALID_ID_TOKEN', 'Audience của Google ID token không khớp.');
   }
   if (!Number.isFinite(payload.exp) || payload.exp <= nowSeconds) {
@@ -107,7 +108,18 @@ export function validateIdTokenClaims(
   if (!Number.isFinite(payload.iat) || payload.iat > nowSeconds + CLOCK_SKEW_LEEWAY_SEC) {
     throw new AppError(401, 'INVALID_ID_TOKEN', 'Thời gian phát hành Google ID token không hợp lệ.');
   }
-  if (!expectedNonce || payload.nonce !== expectedNonce) {
+  if (
+    payload.nbf !== undefined &&
+    (!Number.isFinite(payload.nbf) || payload.nbf > nowSeconds + CLOCK_SKEW_LEEWAY_SEC)
+  ) {
+    throw new AppError(401, 'INVALID_ID_TOKEN', 'Google ID token chưa đến thời điểm hiệu lực.');
+  }
+  if (
+    typeof expectedNonce !== 'string' ||
+    !expectedNonce ||
+    typeof payload.nonce !== 'string' ||
+    !timingSafeEqualStrings(payload.nonce, expectedNonce)
+  ) {
     throw new AppError(401, 'INVALID_ID_TOKEN', 'Nonce của Google ID token không khớp.');
   }
   if (payload.email_verified !== true) {
@@ -120,6 +132,10 @@ export function validateIdTokenClaims(
     throw new AppError(401, 'INVALID_ID_TOKEN', 'Thiếu email từ Google ID token.');
   }
 
+  const rawPicture = typeof payload.picture === 'string' ? payload.picture.trim() : '';
+  const avatarUrl =
+    rawPicture && rawPicture.length <= 500 && isValidHttpUrl(rawPicture) ? rawPicture : null;
+
   return {
     googleSub: payload.sub.trim(),
     email: payload.email.trim(),
@@ -127,10 +143,7 @@ export function validateIdTokenClaims(
       typeof payload.name === 'string' && payload.name.trim()
         ? payload.name.trim()
         : payload.email.trim().split('@')[0],
-    avatarUrl:
-      typeof payload.picture === 'string' && payload.picture.trim()
-        ? payload.picture.trim()
-        : null,
+    avatarUrl,
   };
 }
 
@@ -199,11 +212,19 @@ export function createGoogleOAuthClient(
       if (!body || !Array.isArray(body.keys)) {
         throw new AppError(502, 'GOOGLE_JWKS_ERROR', 'Định dạng JWKS của Google không hợp lệ.');
       }
+      const compiled = compileRsaSigningKeys(body.keys);
+      if (compiled.size === 0) {
+        throw new AppError(
+          502,
+          'GOOGLE_JWKS_ERROR',
+          'Không có khóa xác thực RSA hợp lệ từ Google.'
+        );
+      }
       const cacheControl = res.headers?.get?.('cache-control') || '';
       const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
       const maxAgeSec = maxAgeMatch ? Math.min(Number(maxAgeMatch[1]), MAX_JWKS_CACHE_SEC) : 300;
       const fetchedAtMs = Date.now();
-      cachedJwks = compileRsaSigningKeys(body.keys);
+      cachedJwks = compiled;
       jwksExpiresAtMs = fetchedAtMs + maxAgeSec * 1000;
       if (forceRefresh) lastForceRefreshMs = fetchedAtMs;
       return cachedJwks;

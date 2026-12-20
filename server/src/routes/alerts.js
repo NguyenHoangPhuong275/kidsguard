@@ -6,7 +6,7 @@ export function registerAlertsRoutes(app, { db, guards }) {
   app.get(
     '/api/alerts',
     {
-      preHandler: guards.requireAuth,
+      onRequest: guards.requireAuth,
       schema: { querystring: listAlertsQuerySchema },
     },
     async (request) => {
@@ -23,7 +23,7 @@ export function registerAlertsRoutes(app, { db, guards }) {
   app.patch(
     '/api/alerts/:id/read',
     {
-      preHandler: guards.requireAuthenticatedMutation,
+      onRequest: guards.requireAuthenticatedMutation,
       schema: { params: idParamSchema },
     },
     async (request) => {
@@ -38,7 +38,7 @@ export function registerAlertsRoutes(app, { db, guards }) {
   app.post(
     '/api/alerts/read-all',
     {
-      preHandler: guards.requireAuthenticatedMutation,
+      onRequest: guards.requireAuthenticatedMutation,
       preValidation: async (request) => {
         if (request.body === undefined) {
           request.body = {};

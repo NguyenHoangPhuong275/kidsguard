@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cookie from '@fastify/cookie';
@@ -18,6 +19,10 @@ import { registerHealthRoutes } from './routes/health.js';
 import { registerOverviewRoutes } from './routes/overview.js';
 import { registerRulesRoutes } from './routes/rules.js';
 import { registerUsageRoutes } from './routes/usage.js';
+
+const fastifyRequire = createRequire(import.meta.resolve('fastify'));
+const AjvCompiler = fastifyRequire('@fastify/ajv-compiler');
+const defaultBuildValidator = AjvCompiler();
 
 const LOGGER_REDACT_PATHS = [
   'req.headers.cookie',
@@ -44,13 +49,26 @@ export async function buildApp({
         removeAdditional: false,
       },
     },
+    schemaController: {
+      compilersFactory: {
+        buildValidator(externalSchemas, ajvOptions) {
+          const baseCustom = ajvOptions?.customOptions || {};
+          const bodyValidator = defaultBuildValidator(externalSchemas, {
+            ...ajvOptions,
+            customOptions: { ...baseCustom, coerceTypes: false },
+          });
+          const nonBodyValidator = defaultBuildValidator(externalSchemas, {
+            ...ajvOptions,
+            customOptions: { ...baseCustom, coerceTypes: true },
+          });
+          return (routeSchemaDef) =>
+            routeSchemaDef.httpPart === 'body'
+              ? bodyValidator(routeSchemaDef)
+              : nonBodyValidator(routeSchemaDef);
+        },
+      },
+    },
   });
-
-  const pool =
-    db ||
-    createDbPool(config.databaseUrl, {
-      onError: (err) => app.log.error({ err }, 'Unexpected idle PostgreSQL client error'),
-    });
 
   await app.register(helmet, {
     contentSecurityPolicy: {
@@ -70,40 +88,56 @@ export async function buildApp({
     timeWindow: '1 minute',
   });
 
-  // Prevent intermediate proxies or shared browsers from caching sensitive API/auth responses
-  app.addHook('onSend', async (request, reply, payload) => {
-    if (request.url.startsWith('/api/')) {
-      reply.header('Cache-Control', 'no-store');
-      reply.header('Pragma', 'no-cache');
-    }
-    return payload;
-  });
+  const ownsPool = !db;
+  const pool =
+    db ||
+    createDbPool(config.databaseUrl, {
+      onError: (err) => app.log.error({ err }, 'Unexpected idle PostgreSQL client error'),
+    });
 
-  registerErrorHandler(app, { isProduction: config.isProduction });
+  let stopCleanup = async () => {};
+  try {
+    // Prevent intermediate proxies or shared browsers from caching sensitive API/auth responses
+    app.addHook('onSend', async (request, reply, payload) => {
+      if (request.url.startsWith('/api/')) {
+        reply.header('Cache-Control', 'no-store');
+        reply.header('Pragma', 'no-cache');
+      }
+      return payload;
+    });
 
-  const guards = createAuthGuards({ db: pool, config });
+    registerErrorHandler(app, { isProduction: config.isProduction });
 
-  registerHealthRoutes(app, { db: pool });
-  registerAuthRoutes(app, { db: pool, config, googleOAuth, guards });
-  registerOverviewRoutes(app, { db: pool, guards });
-  registerChildrenRoutes(app, { db: pool, guards });
-  registerUsageRoutes(app, { db: pool, guards });
-  registerRulesRoutes(app, { db: pool, guards });
-  registerAlertsRoutes(app, { db: pool, guards });
-  registerAuditRoutes(app, { db: pool, guards });
+    const guards = createAuthGuards({ db: pool, config });
 
-  const stopCleanup = enableScheduler
-    ? startCleanupScheduler(pool, app.log, undefined, {
+    registerHealthRoutes(app, { db: pool });
+    registerAuthRoutes(app, { db: pool, config, googleOAuth, guards });
+    registerOverviewRoutes(app, { db: pool, guards });
+    registerChildrenRoutes(app, { db: pool, guards });
+    registerUsageRoutes(app, { db: pool, guards });
+    registerRulesRoutes(app, { db: pool, guards });
+    registerAlertsRoutes(app, { db: pool, guards });
+    registerAuditRoutes(app, { db: pool, guards });
+
+    if (enableScheduler) {
+      stopCleanup = startCleanupScheduler(pool, app.log, undefined, {
         retentionUsageDays: config.retentionUsageDays,
-      })
-    : async () => {};
-
-  app.addHook('onClose', async () => {
-    await stopCleanup();
-    if (typeof pool.end === 'function') {
-      await pool.end();
+      });
     }
-  });
+
+    app.addHook('onClose', async () => {
+      await stopCleanup();
+      if (typeof pool.end === 'function') {
+        await pool.end();
+      }
+    });
+  } catch (err) {
+    await stopCleanup().catch(() => {});
+    if (ownsPool && typeof pool.end === 'function') {
+      await pool.end().catch(() => {});
+    }
+    throw err;
+  }
 
   return app;
 }

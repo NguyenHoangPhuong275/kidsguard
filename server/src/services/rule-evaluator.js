@@ -57,6 +57,20 @@ function aggregateUsageRows(usageRows) {
   };
 }
 
+function buildAlertCandidate({ child, rule, deviceId, type, severity, message, metadata, date }) {
+  return {
+    parent_id: String(child.parent_id),
+    child_id: String(child.id),
+    device_id: deviceId,
+    rule_id: String(rule.id),
+    type,
+    severity,
+    message,
+    metadata,
+    dedupe_key: buildRuleDedupeKey(type, child.id, rule.id, date),
+  };
+}
+
 const RULE_EVALUATORS = Object.freeze({
   daily_limit: ({ child, rule, stats, date, isoWeekday }) => {
     const days = Array.isArray(rule.config?.days) ? rule.config.days : [];
@@ -66,17 +80,16 @@ const RULE_EVALUATORS = Object.freeze({
     }
     if (stats.totalSeconds <= limitMinutes * 60) return null;
 
-    return {
-      parent_id: String(child.parent_id),
-      child_id: String(child.id),
-      device_id: stats.attributedDeviceId,
-      rule_id: String(rule.id),
+    return buildAlertCandidate({
+      child,
+      rule,
+      deviceId: stats.attributedDeviceId,
       type: 'daily_limit_exceeded',
       severity: 'warning',
       message: `${child.display_name} đã dùng ${formatDurationLabel(stats.totalSeconds)} trong ngày ${date}, vượt giới hạn ${limitMinutes} phút.`,
       metadata: { date, used_seconds: stats.totalSeconds, limit_minutes: limitMinutes },
-      dedupe_key: buildRuleDedupeKey('daily_limit_exceeded', child.id, rule.id, date),
-    };
+      date,
+    });
   },
 
   app_limit: ({ child, rule, stats, date }) => {
@@ -85,11 +98,10 @@ const RULE_EVALUATORS = Object.freeze({
     if (!usage || !Number.isFinite(limitMinutes) || limitMinutes <= 0) return null;
     if (usage.foreground_seconds <= limitMinutes * 60) return null;
 
-    return {
-      parent_id: String(child.parent_id),
-      child_id: String(child.id),
-      device_id: resolveSingleDeviceId(usage.devices),
-      rule_id: String(rule.id),
+    return buildAlertCandidate({
+      child,
+      rule,
+      deviceId: resolveSingleDeviceId(usage.devices),
       type: 'app_limit_exceeded',
       severity: 'warning',
       message: `${child.display_name} đã dùng ${usage.app_name} (${formatDurationLabel(usage.foreground_seconds)}), vượt giới hạn ${limitMinutes} phút trong ngày ${date}.`,
@@ -100,19 +112,18 @@ const RULE_EVALUATORS = Object.freeze({
         used_seconds: usage.foreground_seconds,
         limit_minutes: limitMinutes,
       },
-      dedupe_key: buildRuleDedupeKey('app_limit_exceeded', child.id, rule.id, date),
-    };
+      date,
+    });
   },
 
   app_block: ({ child, rule, stats, date }) => {
     const usage = stats.byPackage.get(rule.target_package);
     if (!usage || usage.foreground_seconds <= 0) return null;
 
-    return {
-      parent_id: String(child.parent_id),
-      child_id: String(child.id),
-      device_id: resolveSingleDeviceId(usage.devices),
-      rule_id: String(rule.id),
+    return buildAlertCandidate({
+      child,
+      rule,
+      deviceId: resolveSingleDeviceId(usage.devices),
       type: 'blocked_app_used',
       severity: 'critical',
       message: `${child.display_name} đã mở ứng dụng cần cảnh báo ${usage.app_name} (${formatDurationLabel(usage.foreground_seconds)}) trong ngày ${date}.`,
@@ -122,8 +133,8 @@ const RULE_EVALUATORS = Object.freeze({
         app_name: usage.app_name,
         used_seconds: usage.foreground_seconds,
       },
-      dedupe_key: buildRuleDedupeKey('blocked_app_used', child.id, rule.id, date),
-    };
+      date,
+    });
   },
 });
 

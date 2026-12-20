@@ -167,7 +167,7 @@ export const api = {
   updateMe: (data) => apiRequest('/api/me', { method: 'PATCH', body: data }),
   deleteDemoData: () => apiRequest('/api/me/demo-data', { method: 'DELETE' }),
   deleteAccount: () => apiRequest('/api/me', { method: 'DELETE' }),
-  logout: () => apiRequest('/api/auth/logout', { method: 'POST' }),
+  logout: () => apiRequest('/api/auth/logout', { method: 'POST', skipAuthRedirect: true }),
 
   getOverview: ({ signal } = {}) => apiRequest('/api/overview', { signal }),
 

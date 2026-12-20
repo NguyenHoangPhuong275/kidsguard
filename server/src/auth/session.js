@@ -119,6 +119,10 @@ async function loadActiveSession(db, tokenHash) {
        UPDATE sessions
        SET last_seen_at = now()
        WHERE id = (SELECT session_id FROM sess WHERE needs_last_seen_update)
+         AND (
+           last_seen_at IS NULL
+           OR last_seen_at <= now() - make_interval(mins => $2::int)
+         )
      )
      SELECT session_id, token_hash, expires_at, parent_id, google_sub,
             email, name, avatar_url, timezone, demo_seeded_at, created_at

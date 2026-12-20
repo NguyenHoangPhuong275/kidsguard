@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -7,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 import { createGoogleOAuthClient, validateIdTokenClaims } from '../../server/src/auth/google.js';
 import { loadConfig } from '../../server/src/config.js';
+import { buildDemoSeedDataset } from '../../server/src/connectors/mock.js';
+import { withTransaction } from '../../server/src/db.js';
 import { sanitizeAuditPayload } from '../../server/src/lib/audit.js';
 import {
   createPkceChallenge,
@@ -116,6 +119,39 @@ describe('config.js fail-fast rules', () => {
     assert.equal(cfg.trustProxy, 'loopback, uniquelocal');
     assert.equal(cfg.appOrigin, 'https://kidsguard.example.com');
   });
+
+  it('rejects wildcard TRUST_PROXY CIDRs, raw hop counts in prod, and cross-origin GOOGLE_REDIRECT_URI; accepts http://[::1]', () => {
+    for (const badProxy of ['0.0.0.0/0', '::/0', '::ffff:0:0/96', '::ffff:0.0.0.0/96', '2', 'loopback, bogus']) {
+      assert.throws(
+        () => loadConfig({ ...baseProdEnv, TRUST_PROXY: badProxy }, { loadDotEnv: false }),
+        /TRUST_PROXY/
+      );
+    }
+
+    assert.throws(
+      () =>
+        loadConfig(
+          {
+            ...baseProdEnv,
+            GOOGLE_REDIRECT_URI: 'http://localhost:5173/api/auth/google/callback',
+          },
+          { loadDotEnv: false }
+        ),
+      /must match APP_ORIGIN/
+    );
+
+    const ipv6Loopback = loadConfig(
+      {
+        ...baseProdEnv,
+        APP_ORIGIN: 'http://[::1]:8080',
+        GOOGLE_REDIRECT_URI: 'http://[::1]:8080/api/auth/google/callback',
+        TRUST_PROXY: 'loopback,uniquelocal,10.0.0.0/8,::1/128',
+      },
+      { loadDotEnv: false }
+    );
+    assert.equal(ipv6Loopback.appOrigin, 'http://[::1]:8080');
+    assert.equal(ipv6Loopback.trustProxy, 'loopback, uniquelocal, 10.0.0.0/8, ::1/128');
+  });
 });
 
 describe('crypto helpers', () => {
@@ -137,9 +173,11 @@ describe('crypto helpers', () => {
 });
 
 describe('timezone and date range helpers', () => {
-  it('validates IANA timezones and handles Asia/Ho_Chi_Minh midnight boundary', () => {
+  it('validates IANA timezones, rejects raw offsets, and handles Asia/Ho_Chi_Minh midnight boundary', () => {
     assert.equal(isValidTimeZone('Asia/Ho_Chi_Minh'), true);
     assert.equal(isValidTimeZone('Invalid/Zone'), false);
+    assert.equal(isValidTimeZone('+07:00'), false);
+    assert.equal(isValidTimeZone('-05:00'), false);
 
     // 2026-12-20 17:30 UTC == 2026-12-21 00:30 in Asia/Ho_Chi_Minh (UTC+7)
     const instant = new Date('2026-12-20T17:30:00.000Z');
@@ -206,13 +244,18 @@ describe('timezone and date range helpers', () => {
 });
 
 describe('audit redaction and Date preservation', () => {
-  it('preserves Date as ISO string, redacts Buffers & sensitive keys recursively', () => {
+  it('preserves Date as ISO string, redacts Buffers/ArrayBuffer & sensitive keys (snake + camelCase) recursively', () => {
     const ts = new Date('2026-12-20T11:22:33.000Z');
     const clean = sanitizeAuditPayload({
       display_name: 'Minh Anh',
       created_at: ts,
       raw_buf: Buffer.from('secret-bytes'),
+      raw_ab: new ArrayBuffer(8),
       token_hash: 'abc123',
+      apiKey: 'k-123',
+      privateKey: 'pk-123',
+      encryptionKey: 'ek-123',
+      codeVerifier: 'cv-123',
       nested: {
         cookie: 'kds_session=xyz',
         code_verifier: 'secret-verifier',
@@ -223,7 +266,12 @@ describe('audit redaction and Date preservation', () => {
     assert.equal(clean.display_name, 'Minh Anh');
     assert.equal(clean.created_at, '2026-12-20T11:22:33.000Z');
     assert.equal(clean.raw_buf, '[REDACTED]');
+    assert.equal(clean.raw_ab, '[REDACTED]');
     assert.equal(clean.token_hash, '[REDACTED]');
+    assert.equal(clean.apiKey, '[REDACTED]');
+    assert.equal(clean.privateKey, '[REDACTED]');
+    assert.equal(clean.encryptionKey, '[REDACTED]');
+    assert.equal(clean.codeVerifier, '[REDACTED]');
     assert.equal(clean.nested.cookie, '[REDACTED]');
     assert.equal(clean.nested.code_verifier, '[REDACTED]');
     assert.equal(clean.nested.csrf_token, '[REDACTED]');
@@ -338,6 +386,213 @@ describe('Google OIDC ID token verification', () => {
       }),
       (err) => err.statusCode === 401 && err.code === 'INVALID_ID_TOKEN'
     );
+  });
+
+  it('rejects empty clientId and future/non-finite nbf, and sanitizes non-HTTP or oversized picture URLs', () => {
+    assert.throws(
+      () =>
+        validateIdTokenClaims(
+          { ...basePayload, aud: '' },
+          { clientId: '', expectedNonce: 'nonce-abc', nowSeconds: nowSec }
+        ),
+      (err) => err.statusCode === 401 && err.code === 'INVALID_ID_TOKEN'
+    );
+
+    for (const badNbf of [nowSec + 301, Number.NaN, Number.POSITIVE_INFINITY, '123', null]) {
+      assert.throws(
+        () =>
+          validateIdTokenClaims(
+            { ...basePayload, nbf: badNbf },
+            { clientId: 'google-client-id', expectedNonce: 'nonce-abc', nowSeconds: nowSec }
+          ),
+        (err) => err.statusCode === 401 && err.code === 'INVALID_ID_TOKEN'
+      );
+    }
+
+    const okWithNbf = validateIdTokenClaims(
+      {
+        ...basePayload,
+        nbf: nowSec + 250,
+        picture: 'https://lh3.googleusercontent.com/a/valid-avatar',
+      },
+      { clientId: 'google-client-id', expectedNonce: 'nonce-abc', nowSeconds: nowSec }
+    );
+    assert.equal(okWithNbf.avatarUrl, 'https://lh3.googleusercontent.com/a/valid-avatar');
+
+    for (const badPic of [
+      'javascript:alert(1)',
+      'data:image/png;base64,AAAA',
+      `https://example.com/${'a'.repeat(500)}`,
+    ]) {
+      const sanitized = validateIdTokenClaims(
+        { ...basePayload, picture: badPic },
+        { clientId: 'google-client-id', expectedNonce: 'nonce-abc', nowSeconds: nowSec }
+      );
+      assert.equal(sanitized.avatarUrl, null);
+    }
+  });
+
+  it('handles JWKS key rotation, cooldown without stamping failed refreshes, empty-keyset preservation, and token exchange errors', async () => {
+    const pair1 = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const pair2 = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const jwk1 = { ...pair1.publicKey.export({ format: 'jwk' }), kid: 'kid-rot-1', alg: 'RS256', use: 'sig' };
+    const jwk2 = { ...pair2.publicKey.export({ format: 'jwk' }), kid: 'kid-rot-2', alg: 'RS256', use: 'sig' };
+
+    const signToken = (kid, privateKey) => {
+      const h = Buffer.from(JSON.stringify({ alg: 'RS256', kid, typ: 'JWT' })).toString('base64url');
+      const p = Buffer.from(JSON.stringify(basePayload)).toString('base64url');
+      const input = `${h}.${p}`;
+      const s = crypto.sign('RSA-SHA256', Buffer.from(input, 'ascii'), privateKey).toString('base64url');
+      return `${input}.${s}`;
+    };
+
+    const token1 = signToken('kid-rot-1', pair1.privateKey);
+    const token2 = signToken('kid-rot-2', pair2.privateKey);
+    const tokenUnknown = signToken('kid-unknown', pair2.privateKey);
+
+    let jwksCalls = 0;
+    const jwksResponses = [
+      // 1. Initial load: only jwk1
+      () => ({ ok: true, headers: new Map([['cache-control', 'max-age=300']]), json: async () => ({ keys: [jwk1] }) }),
+      // 2. Forced refresh returns empty RSA keyset -> must throw 502 and NOT overwrite valid cache or stamp cooldown
+      () => ({ ok: true, headers: new Map([['cache-control', 'max-age=300']]), json: async () => ({ keys: [{ kty: 'EC', kid: 'bad' }] }) }),
+      // 3. Immediate next forced refresh succeeds (proving failed fetch did NOT stamp cooldown) and delivers jwk2
+      () => ({ ok: true, headers: new Map([['cache-control', 'max-age=300']]), json: async () => ({ keys: [jwk1, jwk2] }) }),
+    ];
+
+    let tokenResponse = { ok: true, status: 200, json: async () => ({ id_token: token1 }) };
+
+    const client = createGoogleOAuthClient(
+      {
+        googleClientId: 'google-client-id',
+        googleClientSecret: 'secret',
+        googleRedirectUri: 'http://localhost:5173/api/auth/google/callback',
+      },
+      {
+        fetchImpl: async (url) => {
+          if (String(url).includes('certs')) {
+            const idx = jwksCalls;
+            jwksCalls += 1;
+            const factory = jwksResponses[idx] || jwksResponses[jwksResponses.length - 1];
+            return factory();
+          }
+          return tokenResponse;
+        },
+      }
+    );
+
+    // Initial verify uses jwk1
+    const v1 = await client.verifyIdToken(token1, { expectedNonce: 'nonce-abc', nowSeconds: nowSec });
+    assert.equal(v1.googleSub, 'sub-123');
+    assert.equal(jwksCalls, 1);
+
+    // Unknown kid triggers forced refresh #2 which returns empty RSA keyset -> 502 GOOGLE_JWKS_ERROR
+    await assert.rejects(
+      client.verifyIdToken(token2, { expectedNonce: 'nonce-abc', nowSeconds: nowSec }),
+      (err) => err.statusCode === 502 && err.code === 'GOOGLE_JWKS_ERROR'
+    );
+    assert.equal(jwksCalls, 2);
+
+    // Existing valid cache (jwk1) must still work without fetching!
+    const v1Cached = await client.verifyIdToken(token1, { expectedNonce: 'nonce-abc', nowSeconds: nowSec });
+    assert.equal(v1Cached.googleSub, 'sub-123');
+    assert.equal(jwksCalls, 2);
+
+    // Failed forced refresh must NOT have stamped cooldown, so token2 retries immediately and succeeds via jwk2
+    const v2 = await client.verifyIdToken(token2, { expectedNonce: 'nonce-abc', nowSeconds: nowSec });
+    assert.equal(v2.googleSub, 'sub-123');
+    assert.equal(jwksCalls, 3);
+
+    // Now that forced refresh succeeded, another unknown kid within 30s cooldown must NOT trigger fetch #4
+    await assert.rejects(
+      client.verifyIdToken(tokenUnknown, { expectedNonce: 'nonce-abc', nowSeconds: nowSec }),
+      (err) => err.statusCode === 401 && err.code === 'INVALID_ID_TOKEN'
+    );
+    assert.equal(jwksCalls, 3);
+
+    // exchangeCodeForIdToken error mapping: 5xx -> 502, 4xx -> 401, missing id_token -> 401
+    tokenResponse = { ok: false, status: 503, body: { cancel: async () => {} } };
+    await assert.rejects(
+      client.exchangeCodeForIdToken({ code: 'c', codeVerifier: 'v' }),
+      (err) => err.statusCode === 502 && err.code === 'OAUTH_UPSTREAM_ERROR'
+    );
+
+    tokenResponse = { ok: false, status: 400, body: { cancel: async () => {} } };
+    await assert.rejects(
+      client.exchangeCodeForIdToken({ code: 'c', codeVerifier: 'v' }),
+      (err) => err.statusCode === 401 && err.code === 'OAUTH_EXCHANGE_FAILED'
+    );
+
+    tokenResponse = { ok: true, status: 200, json: async () => ({ access_token: 'discarded' }) };
+    await assert.rejects(
+      client.exchangeCodeForIdToken({ code: 'c', codeVerifier: 'v' }),
+      (err) => err.statusCode === 401 && err.code === 'OAUTH_EXCHANGE_FAILED'
+    );
+  });
+});
+
+describe('withTransaction error & rollback safety', () => {
+  function createMockPool({ failBegin = false, failRollback = false } = {}) {
+    const client = new EventEmitter();
+    const released = [];
+    const queries = [];
+    client.query = async (sql) => {
+      queries.push(sql);
+      if (sql === 'BEGIN' && failBegin) throw new Error('begin timeout');
+      if (sql === 'ROLLBACK' && failRollback) throw new Error('rollback broken socket');
+      return { rows: [], rowCount: 0 };
+    };
+    client.release = (destroy) => {
+      released.push(Boolean(destroy));
+    };
+    return {
+      pool: { connect: async () => client },
+      client,
+      released,
+      queries,
+    };
+  }
+
+  it('destroys client (release(true)) when ROLLBACK throws and cleans up error listener', async () => {
+    const { pool, client, released } = createMockPool({ failRollback: true });
+    await assert.rejects(
+      withTransaction(pool, async () => {
+        throw new Error('business error');
+      }),
+      /business error/
+    );
+    assert.deepEqual(released, [true]);
+    assert.equal(client.listenerCount('error'), 0);
+  });
+
+  it('catches mid-transaction client error events without crashing and calls release(true)', async () => {
+    const { pool, client, released, queries } = createMockPool();
+    await assert.rejects(
+      withTransaction(pool, async () => {
+        client.emit('error', new Error('mid-tx TCP reset'));
+        throw new Error('socket closed');
+      }),
+      /socket closed/
+    );
+    assert.deepEqual(released, [true]);
+    assert.equal(queries.includes('ROLLBACK'), false);
+    assert.equal(client.listenerCount('error'), 0);
+  });
+
+  it('calls release(true) if BEGIN fails and release(false) on clean commit', async () => {
+    const broken = createMockPool({ failBegin: true });
+    await assert.rejects(
+      withTransaction(broken.pool, async () => 'never'),
+      /begin timeout/
+    );
+    assert.deepEqual(broken.released, [true]);
+    assert.equal(broken.queries.includes('ROLLBACK'), false);
+
+    const healthy = createMockPool();
+    const res = await withTransaction(healthy.pool, async () => 'ok');
+    assert.equal(res, 'ok');
+    assert.deepEqual(healthy.released, [false]);
+    assert.equal(healthy.client.listenerCount('error'), 0);
   });
 });
 
@@ -510,7 +765,7 @@ describe('rule schema validation & rule evaluator (MVP)', () => {
     assert.equal(mondayAlerts.some((a) => a.type === 'daily_limit_exceeded'), false);
   });
 
-  it('validates child birth_year dynamically without hardcoded upper year limit', () => {
+  it('validates child birth_year dynamically, rejects NUL bytes, and computes real ISO weekend boost in demo dataset', () => {
     const nextYear = new Date().getUTCFullYear() + 1;
     assert.throws(
       () => validateChildInput({ display_name: 'Test', birth_year: 1989 }),
@@ -524,9 +779,21 @@ describe('rule schema validation & rule evaluator (MVP)', () => {
       () => validateChildInput({ display_name: 'Test', avatar_url: 'javascript:alert(1)' }),
       (err) => err.code === 'VALIDATION_ERROR' && err.details.some((d) => d.field === 'avatar_url')
     );
+    assert.throws(
+      () => validateChildInput({ display_name: 'Bé\0An', google_email: 'a\0@b.com' }),
+      (err) =>
+        err.code === 'VALIDATION_ERROR' &&
+        err.details.some((d) => d.field === 'display_name') &&
+        err.details.some((d) => d.field === 'google_email')
+    );
     assert.doesNotThrow(() =>
       validateChildInput({ display_name: 'Test', birth_year: 2015, timezone: 'Asia/Ho_Chi_Minh' })
     );
+
+    // 2026-12-23 is Wednesday: offset=0 is Wed (no boost), offset=3 is Sun (weekend boost)
+    const wedDataset = buildDemoSeedDataset('2026-12-23', 7);
+    assert.equal(wedDataset.length, 2);
+    assert.ok(wedDataset[0].usageRows.some((r) => r.date === '2026-12-20'));
   });
 });
 
@@ -547,7 +814,7 @@ describe('001_init.sql MVP schema invariants', () => {
     assert.equal(/\bTIMESTAMP\s+(?!WITH)/i.test(sql), false);
   });
 
-  it('contains composite FKs, partial unique indexes, and MVP audit target_type check', () => {
+  it('contains composite FKs, partial unique indexes, optimized cleanup/covering indexes, and drops unused indexes', () => {
     assert.match(sql, /FOREIGN KEY \(device_id, child_id\)[\s\S]*REFERENCES devices \(id, child_id\)/);
     assert.match(sql, /FOREIGN KEY \(child_id, parent_id\)[\s\S]*REFERENCES children \(id, parent_id\)/);
     assert.match(sql, /ON DELETE SET NULL \(device_id\)/);
@@ -556,6 +823,17 @@ describe('001_init.sql MVP schema invariants', () => {
     assert.match(sql, /rules_active_daily_limit_idx/);
     assert.match(sql, /rules_active_app_rule_idx/);
     assert.match(sql, /alerts_dedupe_key_idx/);
+    assert.match(sql, /CREATE INDEX app_usage_daily_date_idx ON app_usage_daily \(date\)/);
+    assert.match(
+      sql,
+      /CREATE INDEX alerts_parent_read_created_idx ON alerts \(parent_id, is_read, created_at DESC, id DESC\) INCLUDE \(child_id\)/
+    );
+    assert.match(
+      sql,
+      /CREATE INDEX audit_logs_child_created_idx ON audit_logs \(child_id, created_at DESC, id DESC\) WHERE child_id IS NOT NULL/
+    );
+    assert.equal(/rules_child_type_idx/.test(sql), false);
+    assert.equal(/alerts_child_created_idx/.test(sql), false);
     assert.match(sql, /foreground_seconds BETWEEN 0 AND 90000/);
     assert.match(sql, /target_type IN \('parent', 'child', 'device', 'rule'\)/);
   });

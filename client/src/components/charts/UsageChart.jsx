@@ -391,12 +391,6 @@ export function UsageChart({
               const isActive = isSelected || hoveredDate === bar.date;
               const baseFill = `url(#${isActive ? gradIds.baseActive : gradIds.base})`;
               const excessFill = `url(#${isActive ? gradIds.excessActive : gradIds.excess})`;
-              const baseClass = isActive
-                ? 'kds-usage-chart__base kds-usage-chart__base--active'
-                : 'kds-usage-chart__base';
-              const excessClass = isActive
-                ? 'kds-usage-chart__excess kds-usage-chart__excess--active'
-                : 'kds-usage-chart__excess';
 
               return (
                 <g
@@ -455,7 +449,7 @@ export function UsageChart({
                   {(bar.basePath || bar.excessPath) && (
                     <g className="kds-usage-chart__bar-group">
                       {bar.basePath && (
-                        <path d={bar.basePath} fill={baseFill} className={baseClass} />
+                        <path d={bar.basePath} fill={baseFill} className="kds-usage-chart__base" />
                       )}
 
                       {bar.excessPath && (
@@ -466,7 +460,7 @@ export function UsageChart({
                             width={barW}
                             height={Math.max(0, baselineY - limitY)}
                             fill={baseFill}
-                            className={baseClass}
+                            className="kds-usage-chart__base"
                           />
                           <rect
                             x={bar.x}
@@ -475,7 +469,11 @@ export function UsageChart({
                             height={SEAM_GAP}
                             className="kds-usage-chart__seam"
                           />
-                          <path d={bar.excessPath} fill={excessFill} className={excessClass} />
+                          <path
+                            d={bar.excessPath}
+                            fill={excessFill}
+                            className="kds-usage-chart__excess"
+                          />
                         </>
                       )}
                     </g>

@@ -1,12 +1,18 @@
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const IANA_TIMEZONE_RE = /^[A-Za-z][A-Za-z0-9_+\-/]*$/;
 const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
 const MAX_FORMATTER_CACHE_SIZE = 64;
 const dateFormatterCache = new Map();
 
 function getDateFormatter(timeZone) {
-  if (typeof timeZone !== 'string' || !timeZone.trim()) return null;
+  if (typeof timeZone !== 'string' || !IANA_TIMEZONE_RE.test(timeZone)) return null;
   let formatter = dateFormatterCache.get(timeZone);
-  if (formatter) return formatter;
+  if (formatter) {
+    // Refresh recency for true LRU eviction so hot zones (e.g. Asia/Ho_Chi_Minh) are never evicted by probes
+    dateFormatterCache.delete(timeZone);
+    dateFormatterCache.set(timeZone, formatter);
+    return formatter;
+  }
   try {
     formatter = new Intl.DateTimeFormat('en-CA', {
       timeZone,

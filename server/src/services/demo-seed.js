@@ -112,7 +112,7 @@ export async function seedDemoForParentIfNeeded(pool, parentId, { force = false 
       `SELECT id, timezone, demo_seeded_at
        FROM parents
        WHERE id = $1
-       FOR UPDATE`,
+       FOR NO KEY UPDATE`,
       [parentId]
     );
     const parent = parentRes.rows[0];
@@ -152,10 +152,11 @@ export async function seedDemoForParentIfNeeded(pool, parentId, { force = false 
 
 export async function deleteDemoDataForParent(pool, { parentId }) {
   return withTransaction(pool, async (client) => {
-    // Lock parent row to serialize strictly against concurrent seedDemoForParentIfNeeded
-    const parentRes = await client.query('SELECT id FROM parents WHERE id = $1 FOR UPDATE', [
-      parentId,
-    ]);
+    // Lock parent row (non-key) to serialize strictly against concurrent seedDemoForParentIfNeeded without blocking FOR KEY SHARE FKs
+    const parentRes = await client.query(
+      'SELECT id FROM parents WHERE id = $1 FOR NO KEY UPDATE',
+      [parentId]
+    );
     if (!parentRes.rows[0]) {
       throw new AppError(404, 'PARENT_NOT_FOUND', 'Không tìm thấy tài khoản phụ huynh.');
     }

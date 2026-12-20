@@ -26,7 +26,7 @@ services:
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: 3000
-      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
+      APP_ORIGIN: ${DOCKER_APP_ORIGIN:-http://localhost:8080}
       TRUST_PROXY: ${DOCKER_TRUST_PROXY:-loopback,uniquelocal}
       DATABASE_URL: postgres://${POSTGRES_USER:-kidsguard}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-kidsguard}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}

@@ -27,6 +27,20 @@ function toRuleAuditSnapshot(row) {
   };
 }
 
+async function evaluateRuleTodayIfActive(client, { parentId, parentTimezone, child, rule }) {
+  if (!rule.enabled || !isEvaluableRuleType(rule.type)) return;
+  const today = formatDateInTimeZone(new Date(), child.timezone || parentTimezone);
+  await evaluateAndPersistAlertsForChildDate(client, {
+    parentId,
+    childId: child.id,
+    date: today,
+    source: child.primary_source,
+    child,
+    rules: [rule],
+    targetPackage: rule.target_package,
+  });
+}
+
 export async function listRules(pool, { parentId, childId }) {
   if (childId) {
     const res = await pool.query(
@@ -102,18 +116,7 @@ export async function createRule(pool, { parentId, parentTimezone, input }) {
       after: toRuleAuditSnapshot(rule),
     });
 
-    if (rule.enabled && isEvaluableRuleType(rule.type)) {
-      const today = formatDateInTimeZone(new Date(), child.timezone || parentTimezone);
-      await evaluateAndPersistAlertsForChildDate(client, {
-        parentId,
-        childId: child.id,
-        date: today,
-        source: child.primary_source,
-        child,
-        rules: [rule],
-        targetPackage: rule.target_package,
-      });
-    }
+    await evaluateRuleTodayIfActive(client, { parentId, parentTimezone, child, rule });
 
     return formatRuleRow(rule);
   });
@@ -179,24 +182,19 @@ export async function updateRule(pool, { parentId, parentTimezone, ruleId, input
       after: toRuleAuditSnapshot(after),
     });
 
-    if (after.enabled && isEvaluableRuleType(after.type)) {
-      const today = formatDateInTimeZone(new Date(), existing.child_timezone || parentTimezone);
-      await evaluateAndPersistAlertsForChildDate(client, {
-        parentId,
-        childId: after.child_id,
-        date: today,
-        source: existing.child_primary_source,
-        child: {
-          id: after.child_id,
-          parent_id: parentId,
-          display_name: existing.child_display_name,
-          primary_source: existing.child_primary_source,
-          status: existing.child_status,
-        },
-        rules: [after],
-        targetPackage: after.target_package,
-      });
-    }
+    await evaluateRuleTodayIfActive(client, {
+      parentId,
+      parentTimezone,
+      child: {
+        id: after.child_id,
+        parent_id: parentId,
+        display_name: existing.child_display_name,
+        timezone: existing.child_timezone,
+        primary_source: existing.child_primary_source,
+        status: existing.child_status,
+      },
+      rule: after,
+    });
 
     return formatRuleRow(after);
   });

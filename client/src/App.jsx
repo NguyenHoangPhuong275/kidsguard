@@ -1,23 +1,39 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api, setCsrfToken, setOnUnauthorized } from './api/client.js';
-import { AppLayout } from './components/layout/AppLayout.jsx';
+import { ErrorBoundary } from './components/ui/ErrorBoundary.jsx';
+import { PAGE_LOADING_FALLBACK } from './components/ui/PageLoadingFallback.jsx';
 import { ToastProvider } from './components/ui/Toast.jsx';
 import { routeLoaders } from './routes/loaders.js';
 
-const Alerts = lazy(routeLoaders['/alerts']);
-const ChildDetail = lazy(routeLoaders['/children/:id']);
-const Children = lazy(routeLoaders['/children']);
-const Login = lazy(routeLoaders['/login']);
-const Overview = lazy(routeLoaders['/']);
-const Rules = lazy(routeLoaders['/rules']);
-const Settings = lazy(routeLoaders['/settings']);
+function createRetryableLazy(loader) {
+  let LazyComponent;
+  const reset = () => {
+    LazyComponent = lazy(() =>
+      loader().catch((err) => {
+        reset();
+        throw err;
+      })
+    );
+  };
+  reset();
 
-const PAGE_LOADING_FALLBACK = (
-  <div className="kds-banner" role="status">
-    Đang tải trang...
-  </div>
+  return function RetryableLazy(props) {
+    const Current = LazyComponent;
+    return <Current {...props} />;
+  };
+}
+
+const AppLayout = createRetryableLazy(() =>
+  import('./components/layout/AppLayout.jsx').then((m) => ({ default: m.AppLayout }))
 );
+const Alerts = createRetryableLazy(routeLoaders['/alerts']);
+const ChildDetail = createRetryableLazy(routeLoaders['/children/:id']);
+const Children = createRetryableLazy(routeLoaders['/children']);
+const Login = createRetryableLazy(routeLoaders['/login']);
+const Overview = createRetryableLazy(routeLoaders['/']);
+const Rules = createRetryableLazy(routeLoaders['/rules']);
+const Settings = createRetryableLazy(routeLoaders['/settings']);
 
 function SharedStateGuard({ active, onPathChange }) {
   const { pathname } = useLocation();
@@ -28,6 +44,15 @@ function SharedStateGuard({ active, onPathChange }) {
   }, [active, pathname, onPathChange]);
 
   return null;
+}
+
+function RoutedErrorBoundary({ children }) {
+  const { pathname } = useLocation();
+  return (
+    <ErrorBoundary resetKey={pathname} fullScreen>
+      {children}
+    </ErrorBoundary>
+  );
 }
 
 export function App() {
@@ -125,6 +150,7 @@ export function App() {
         !unreadLoadedRef.current &&
         pathname !== '/' &&
         pathname !== '/alerts' &&
+        pathname !== '/login' &&
         !unreadControllerRef.current
       ) {
         refreshUnreadCount();
@@ -152,7 +178,7 @@ export function App() {
         const pathname = window.location.pathname;
         refreshSharedState({
           includeChildren: pathname !== '/children',
-          includeUnread: pathname !== '/' && pathname !== '/alerts',
+          includeUnread: pathname !== '/' && pathname !== '/alerts' && pathname !== '/login',
         });
       } catch (err) {
         if (err?.name === 'AbortError' || controller.signal.aborted) return;
@@ -194,71 +220,73 @@ export function App() {
     <ToastProvider>
       <BrowserRouter>
         <SharedStateGuard active={Boolean(parent)} onPathChange={ensureSharedStateForPath} />
-        <Suspense fallback={PAGE_LOADING_FALLBACK}>
-          <Routes>
-            <Route path="/login" element={parent ? <Navigate to="/" replace /> : <Login />} />
+        <RoutedErrorBoundary>
+          <Suspense fallback={PAGE_LOADING_FALLBACK}>
+            <Routes>
+              <Route path="/login" element={parent ? <Navigate to="/" replace /> : <Login />} />
 
-            <Route
-              element={
-                parent ? (
-                  <AppLayout
-                    parent={parent}
-                    childrenList={childrenList}
-                    unreadAlertsCount={unreadAlertsCount}
-                    onLogout={handleLogout}
-                  />
-                ) : (
-                  <Navigate to="/login" replace />
-                )
-              }
-            >
               <Route
-                path="/"
-                element={<Overview onUnreadCountChange={handleUnreadCountChange} />}
-              />
-              <Route
-                path="/children"
                 element={
-                  <Children
-                    onChildrenChanged={handleChildrenChanged}
-                    onDataMutated={refreshUnreadCount}
-                  />
+                  parent ? (
+                    <AppLayout
+                      parent={parent}
+                      childrenList={childrenList}
+                      unreadAlertsCount={unreadAlertsCount}
+                      onLogout={handleLogout}
+                    />
+                  ) : (
+                    <Navigate to="/login" replace />
+                  )
                 }
-              />
-              <Route path="/children/:id" element={<ChildDetail />} />
-              <Route
-                path="/rules"
-                element={
-                  <Rules childrenList={childrenList} onDataMutated={refreshUnreadCount} />
-                }
-              />
-              <Route
-                path="/alerts"
-                element={
-                  <Alerts
-                    parent={parent}
-                    childrenList={childrenList}
-                    onUnreadCountChange={handleUnreadCountChange}
-                  />
-                }
-              />
-              <Route
-                path="/settings"
-                element={
-                  <Settings
-                    parent={parent}
-                    childrenList={childrenList}
-                    onParentUpdated={setParent}
-                    onDataMutated={handleSharedStateMutated}
-                    onAccountDeleted={clearAuthState}
-                  />
-                }
-              />
-            </Route>
+              >
+                <Route
+                  path="/"
+                  element={<Overview onUnreadCountChange={handleUnreadCountChange} />}
+                />
+                <Route
+                  path="/children"
+                  element={
+                    <Children
+                      onChildrenChanged={handleChildrenChanged}
+                      onDataMutated={refreshUnreadCount}
+                    />
+                  }
+                />
+                <Route path="/children/:id" element={<ChildDetail />} />
+                <Route
+                  path="/rules"
+                  element={
+                    <Rules childrenList={childrenList} onDataMutated={refreshUnreadCount} />
+                  }
+                />
+                <Route
+                  path="/alerts"
+                  element={
+                    <Alerts
+                      parent={parent}
+                      childrenList={childrenList}
+                      onUnreadCountChange={handleUnreadCountChange}
+                    />
+                  }
+                />
+                <Route
+                  path="/settings"
+                  element={
+                    <Settings
+                      parent={parent}
+                      childrenList={childrenList}
+                      onParentUpdated={setParent}
+                      onDataMutated={handleSharedStateMutated}
+                      onAccountDeleted={clearAuthState}
+                    />
+                  }
+                />
+              </Route>
 
-            <Route path="*" element={<Navigate to={parent ? '/' : '/login'} replace />} />
-          </Routes>
-        </Suspense>
+              <Route path="*" element={<Navigate to={parent ? '/' : '/login'} replace />} />
+            </Routes>
+          </Suspense>
+        </RoutedErrorBoundary>
       </BrowserRouter>
     </ToastProvider>
   );

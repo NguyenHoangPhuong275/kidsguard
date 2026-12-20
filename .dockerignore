@@ -10,6 +10,7 @@ server/node_modules
 *.log
 coverage
 tests
+brain
 *.md
 docker-compose.yml
 database/seed.sql

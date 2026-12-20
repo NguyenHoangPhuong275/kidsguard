@@ -1,22 +1,9 @@
 import { useMemo, useState } from 'react';
 import '../../styles/components/app-ranking.css';
-import { formatDuration } from '../../utils/format.js';
+import { formatDuration, getAppLimitStatus } from '../../utils/format.js';
 import { Avatar } from '../ui/Avatar.jsx';
 import { Badge } from '../ui/Badge.jsx';
 import { Icon } from '../ui/Icon.jsx';
-
-function getAppStatusTag(app, isOverAppLimit) {
-  if (app.is_watched) {
-    return { label: 'Cần cảnh báo', tone: 'danger' };
-  }
-  if (isOverAppLimit) {
-    return { label: `Vượt ${app.limit_minutes}p`, tone: 'danger' };
-  }
-  if (app.limit_minutes) {
-    return { label: `Hạn ${app.limit_minutes}p`, tone: 'neutral' };
-  }
-  return null;
-}
 
 export function AppRanking({ apps = [], totalSeconds = null }) {
   const [hoveredPkg, setHoveredPkg] = useState(null);
@@ -42,9 +29,8 @@ export function AppRanking({ apps = [], totalSeconds = null }) {
       const secs = Number(app.foreground_seconds) || 0;
       const barPct = secs > 0 ? Math.max(2, (secs / maxSeconds) * 100) : 0;
       const label = String(app.app_name || app.package_name || '');
-      const limitSecs = app.limit_minutes ? Number(app.limit_minutes) * 60 : 0;
-      const isOverAppLimit = Boolean(limitSecs > 0 && secs > limitSecs);
-      const tag = getAppStatusTag(app, isOverAppLimit);
+      const { limitSeconds: limitSecs, isOverLimit: isOverAppLimit, badge: tag } =
+        getAppLimitStatus(app);
       const durationLabel = formatDuration(secs);
 
       const sharePct =

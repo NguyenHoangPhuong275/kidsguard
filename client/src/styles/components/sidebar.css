@@ -142,7 +142,6 @@
   pointer-events: none;
   z-index: 0;
   opacity: 0;
-  will-change: transform, height;
 }
 
 .kds-sidebar__indicator--animated {
@@ -208,7 +207,6 @@
 
 .kds-sidebar__link--active {
   color: var(--kds-accent-hover);
-  font-weight: 500;
 }
 
 .kds-sidebar__link--active:hover {
@@ -371,10 +369,8 @@
 }
 
 .kds-sidebar__user:hover {
-  background-color: var(--kds-surface);
   border-color: var(--kds-border-strong);
   box-shadow: var(--kds-shadow-control);
-  color: var(--kds-ink);
   text-decoration: none;
 }
 
@@ -433,19 +429,12 @@
 @media (max-width: 1040px) {
   .kds-sidebar {
     position: fixed;
-    top: 0;
     left: 0;
     bottom: 0;
     width: min(304px, 86vw);
-    height: 100vh;
-    height: 100dvh;
-    margin: 0;
     padding: 0 14px 16px;
     border-radius: 0 20px 20px 0;
     background-color: var(--kds-glass-popover);
-    backdrop-filter: var(--kds-glass-blur);
-    -webkit-backdrop-filter: var(--kds-glass-blur);
-    border: 0;
     border-right: 1px solid var(--kds-border-strong);
     box-shadow: var(--kds-shadow-modal);
     z-index: var(--kds-z-drawer);

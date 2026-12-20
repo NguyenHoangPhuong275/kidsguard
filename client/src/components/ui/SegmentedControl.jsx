@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import '../../styles/components/segmented-control.css';
 
 export function SegmentedControl({
@@ -12,54 +12,59 @@ export function SegmentedControl({
 }) {
   const groupRef = useRef(null);
   const btnRefs = useRef([]);
+  const activeIndexRef = useRef(-1);
   const prevIndexRef = useRef(null);
   const [thumb, setThumb] = useState({ left: 0, width: 0, animated: false });
 
   const activeIndex = options.findIndex((opt) => opt.value === value);
   const optionsKey = options.map((opt) => `${String(opt.value)}:${String(opt.label)}`).join('|');
 
-  btnRefs.current.length = options.length;
+  const measure = useCallback((animated, { preserveAnimatedIfUnchanged = false } = {}) => {
+    const container = groupRef.current;
+    const idx = activeIndexRef.current;
+    const activeBtn = idx >= 0 ? btnRefs.current[idx] : null;
+    if (!container || !activeBtn) {
+      setThumb((prev) =>
+        prev.left === 0 && prev.width === 0 ? prev : { left: 0, width: 0, animated: false }
+      );
+      return;
+    }
 
-  const measure = useCallback(
-    (animated) => {
-      const container = groupRef.current;
-      const activeBtn = activeIndex >= 0 ? btnRefs.current[activeIndex] : null;
-      if (!container || !activeBtn) {
-        setThumb((prev) =>
-          prev.left === 0 && prev.width === 0 ? prev : { left: 0, width: 0, animated: false }
-        );
-        return;
+    const containerRect = container.getBoundingClientRect();
+    const btnRect = activeBtn.getBoundingClientRect();
+    const borderLeft = container.clientLeft || 0;
+    const left = Math.round((btnRect.left - containerRect.left - borderLeft) * 100) / 100;
+    const width = Math.round(btnRect.width * 100) / 100;
+
+    setThumb((prev) => {
+      if (preserveAnimatedIfUnchanged && prev.left === left && prev.width === width) {
+        return prev;
       }
-
-      const containerRect = container.getBoundingClientRect();
-      const btnRect = activeBtn.getBoundingClientRect();
-      const borderLeft = container.clientLeft || 0;
-      const left = Math.round((btnRect.left - containerRect.left - borderLeft) * 100) / 100;
-      const width = Math.round(btnRect.width * 100) / 100;
-
-      setThumb((prev) => {
-        if (prev.left === left && prev.width === width && prev.animated === animated) {
-          return prev;
-        }
-        return { left, width, animated };
-      });
-    },
-    [activeIndex, optionsKey]
-  );
+      if (prev.left === left && prev.width === width && prev.animated === animated) {
+        return prev;
+      }
+      return { left, width, animated };
+    });
+  }, []);
 
   useLayoutEffect(() => {
-    const container = groupRef.current;
-    if (!container) return undefined;
+    btnRefs.current.length = options.length;
+    activeIndexRef.current = activeIndex;
 
-    let alive = true;
     const isSelectionChange =
       prevIndexRef.current !== null && prevIndexRef.current !== activeIndex;
     prevIndexRef.current = activeIndex;
 
     measure(isSelectionChange);
+  }, [activeIndex, optionsKey, options.length, measure]);
 
+  useEffect(() => {
+    const container = groupRef.current;
+    if (!container) return undefined;
+
+    let alive = true;
     const snapMeasure = () => {
-      if (alive) measure(false);
+      if (alive) measure(false, { preserveAnimatedIfUnchanged: true });
     };
 
     if (typeof document !== 'undefined' && document.fonts?.ready) {
@@ -74,13 +79,20 @@ export function SegmentedControl({
       };
     }
 
-    const observer = new ResizeObserver(snapMeasure);
+    let firstCallback = true;
+    const observer = new ResizeObserver(() => {
+      if (firstCallback) {
+        firstCallback = false;
+        return;
+      }
+      snapMeasure();
+    });
     observer.observe(container);
     return () => {
       alive = false;
       observer.disconnect();
     };
-  }, [activeIndex, measure]);
+  }, [measure]);
 
   const isSliding = thumb.width > 0;
   const groupClasses = ['kds-segment', isSliding ? 'kds-segment--sliding' : '', className]

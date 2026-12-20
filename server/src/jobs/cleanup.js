@@ -1,31 +1,45 @@
-export async function runCleanup(db, { retentionUsageDays } = {}) {
-  const shouldPruneUsage = Number.isInteger(retentionUsageDays) && retentionUsageDays > 0;
-  const tasks = [
-    db.query('DELETE FROM oauth_flows WHERE expires_at <= now()'),
-    db.query(
-      `DELETE FROM sessions
-       WHERE expires_at <= now()
-          OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '7 days')`
-    ),
-  ];
-
-  if (shouldPruneUsage) {
-    tasks.push(
-      db.query(
-        `DELETE FROM app_usage_daily
-         WHERE date < (CURRENT_DATE - ($1::int * interval '1 day'))::date`,
+async function runSequentialDeletes(executor, { shouldPruneUsage, retentionUsageDays }) {
+  const oauthRes = await executor.query('DELETE FROM oauth_flows WHERE expires_at <= now()');
+  const sessionRes = await executor.query(
+    `DELETE FROM sessions
+     WHERE expires_at <= now()
+        OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '7 days')`
+  );
+  const usageRes = shouldPruneUsage
+    ? await executor.query(
+        'DELETE FROM app_usage_daily WHERE date < (CURRENT_DATE - $1::int)',
         [retentionUsageDays]
       )
-    );
-  }
-
-  const [oauthRes, sessionRes, usageRes] = await Promise.all(tasks);
+    : null;
 
   return {
     deletedOauthFlows: oauthRes.rowCount ?? 0,
     deletedSessions: sessionRes.rowCount ?? 0,
     deletedUsageRows: usageRes?.rowCount ?? 0,
   };
+}
+
+export async function runCleanup(db, { retentionUsageDays } = {}) {
+  const shouldPruneUsage = Number.isInteger(retentionUsageDays) && retentionUsageDays > 0;
+  if (typeof db.connect === 'function') {
+    const client = await db.connect();
+    let destroyClient = false;
+    const onClientError = () => {
+      destroyClient = true;
+    };
+    client.on?.('error', onClientError);
+    try {
+      return await runSequentialDeletes(client, { shouldPruneUsage, retentionUsageDays });
+    } finally {
+      if (typeof client.off === 'function') {
+        client.off('error', onClientError);
+      } else {
+        client.removeListener?.('error', onClientError);
+      }
+      client.release(destroyClient);
+    }
+  }
+  return runSequentialDeletes(db, { shouldPruneUsage, retentionUsageDays });
 }
 
 export function startCleanupScheduler(

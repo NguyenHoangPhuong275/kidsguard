@@ -4,8 +4,8 @@ Parental monitoring dashboard for viewing children's device and app usage (Phase
 
 ## Stack
 
-- **Frontend:** React 19 + Vite, JavaScript (JSX), React Router, plain CSS (`kds-` BEM, light editorial flat theme), custom SVG charts
-- **Backend:** Node.js 22 LTS + Fastify, JavaScript (ESM), JSON Schema validation, `@fastify/helmet`, `@fastify/rate-limit`, `@fastify/cookie`
+- **Frontend:** React 19 + Vite 6, plain JavaScript (JSX), React Router 7, plain CSS (`kds-` BEM, v6 **Luminous Bento & Frosted Tactile Light** theme), custom SVG charts, self-hosted WOFF2 fonts (`Be Vietnam Pro` + `JetBrains Mono Variable`)
+- **Backend:** Node.js 22 LTS + Fastify 5, JavaScript (ESM), JSON Schema validation, `@fastify/helmet`, `@fastify/rate-limit`, `@fastify/cookie`
 - **Database:** PostgreSQL 16/17 (`pg`, pure SQL migrations under `pg_advisory_lock`)
 - **Tests:** `node:test` (server) + `vitest` (client)
 
@@ -32,45 +32,39 @@ Mở `http://localhost:5173` và bấm **Đăng nhập với Google**:
 
 1. Copy `.env.example` sang `.env` và điền `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, và `CSRF_SECRET` ngẫu nhiên tối thiểu 32 byte.
 2. Đảm bảo PostgreSQL 16/17 đang chạy và chạy migration:
-   ```bash
-   cd server
-   npm install
-   npm run migrate
-   npm run dev
+   ```powershell
+   cd server; npm install; npm run migrate; npm run dev
    ```
 3. Khởi động Vite dev server (proxy `/api` sang Fastify cổng `3000`):
-   ```bash
-   cd client
-   npm install
-   npm run dev
+   ```powershell
+   cd client; npm install; npm run dev
    ```
 4. Mở `http://localhost:5173`.
 
 ## Docker Compose
 
-```bash
-cp .env.example .env
-# Edit .env (set NODE_ENV=production, DEMO_MODE=false, strong CSRF_SECRET, APP_ORIGIN,
-# POSTGRES_PASSWORD, Google OAuth credentials, and optional DOCKER_GOOGLE_REDIRECT_URI / DOCKER_TRUST_PROXY)
+```powershell
+Copy-Item .env.example .env
+# Edit .env (set NODE_ENV=production, DEMO_MODE=false, strong CSRF_SECRET, URL-safe
+# POSTGRES_PASSWORD, Google OAuth credentials, and DOCKER_APP_ORIGIN /
+# DOCKER_GOOGLE_REDIRECT_URI / DOCKER_TRUST_PROXY)
 docker compose up --build -d
 ```
 
-Only the unprivileged `web` Nginx service (container port `8080`) exposes HTTP (`${WEB_PORT:-8080}:8080`) and proxies `/api` to `api`. PostgreSQL (`db`) and `api` are kept internal to the Docker network. `docker-compose.yml` derives the internal container `DATABASE_URL` from `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` (`@db:5432`) and reads `DOCKER_TRUST_PROXY` / `DOCKER_GOOGLE_REDIRECT_URI` so local-dev defaults in `.env` do not break container networking or rate limiting.
+Only the unprivileged `web` Nginx service (container port `8080`) exposes HTTP (`${WEB_PORT:-8080}:8080`) and proxies `/api` to `api`. PostgreSQL (`db`) and `api` are kept internal to the Docker network. `docker-compose.yml` derives the internal container `DATABASE_URL` from `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` (`@db:5432`) and reads `DOCKER_APP_ORIGIN` / `DOCKER_TRUST_PROXY` / `DOCKER_GOOGLE_REDIRECT_URI` so local-dev defaults in `.env` do not break container networking, CSRF origin validation, OAuth redirects, or rate limiting.
 
-## Tests
+## Tests & Verification
 
-```bash
-# Server unit, HTTP, and PostgreSQL 16 integration tests
+```powershell
+# Backend syntax check + unit, HTTP, and PostgreSQL 16 integration tests
 # (embedded-postgres runs PostgreSQL 16 integration tests automatically without needing TEST_DATABASE_URL)
-cd server && npm test
+cd server; npm run check; npm test
 
-# Client component & chart tests
-cd client && npm test
+# Frontend unit, chart, and page tests + production build verification
+cd client; npm test; npm run build
 ```
 
 ## Documentation
 
-- [MVP.md](MVP.md) — Đặc tả sản phẩm & phạm vi Phase 1 MVP
-- [STRUCTURE.md](STRUCTURE.md) — Kiến trúc thư mục, schema PostgreSQL & hợp đồng API
 - [AGENTS.md](AGENTS.md) — Hướng dẫn làm việc, lệnh kiểm thử và quy tắc kỹ thuật cho AI coding agents
 - [brain/index.md](brain/index.md) — Obsidian knowledge vault lưu nguyên tắc kỹ thuật, bài học kiểm toán và gotchas dự án

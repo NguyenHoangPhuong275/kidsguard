@@ -1,24 +1,20 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, formatApiError } from '../api/client.js';
+import { PageHeader } from '../components/layout/PageHeader.jsx';
+import { ChildRulesGroup } from '../components/rules/ChildRulesGroup.jsx';
 import { RuleFormDialog } from '../components/rules/RuleFormDialog.jsx';
-import { Avatar } from '../components/ui/Avatar.jsx';
+import { RulesSummaryStrip } from '../components/rules/RulesSummaryStrip.jsx';
 import { Badge } from '../components/ui/Badge.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { ChildMenu } from '../components/ui/ChildMenu.jsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.jsx';
 import { ErrorBanner } from '../components/ui/ErrorBanner.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
-import { Switch } from '../components/ui/Switch.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import { useAsyncData } from '../hooks/useAsyncData.js';
 import '../styles/pages/rules.css';
-import {
-  formatRuleParts,
-  hasDemoLabel,
-  RULE_TYPE_LABELS,
-  RULE_TYPE_TONES,
-} from '../utils/format.js';
+import { RULE_TYPE_LABELS } from '../utils/format.js';
 
 export function Rules({ childrenList = [], onDataMutated }) {
   const { showToast } = useToast();
@@ -52,8 +48,16 @@ export function Rules({ childrenList = [], onDataMutated }) {
   const [deleteError, setDeleteError] = useState('');
   const [deleting, setDeleting] = useState(false);
 
-  const inFlightCountRef = useRef(0);
-  const pendingSilentReloadRef = useRef(false);
+  const filterChildIdRef = useRef(filterChildId);
+  const inFlightByFilterRef = useRef(new Map());
+  const pendingSilentReloadFilterRef = useRef(null);
+
+  useLayoutEffect(() => {
+    filterChildIdRef.current = filterChildId;
+    if (pendingSilentReloadFilterRef.current !== filterChildId) {
+      pendingSilentReloadFilterRef.current = null;
+    }
+  }, [filterChildId]);
 
   const handleRuleSaved = useCallback(
     async (info) => {
@@ -112,55 +116,95 @@ export function Rules({ childrenList = [], onDataMutated }) {
     return Array.from(map.values());
   }, [rules]);
 
-  async function handleToggle(rule) {
-    const prevEnabled = Boolean(rule.enabled);
-    const nextEnabled = !prevEnabled;
-    const ruleLabel = RULE_TYPE_LABELS[rule.type] || rule.type;
+  const handleAddForChild = useCallback((childId) => {
+    setEditingRule(null);
+    setCreateChildId(childId);
+    setModalOpen(true);
+  }, []);
 
-    inFlightCountRef.current += 1;
-    setError('');
-    setRules((prev) =>
-      prev.map((r) => (r.id === rule.id ? { ...r, enabled: nextEnabled } : r))
-    );
-    setBusyRuleIds((prev) => {
-      const next = new Set(prev);
-      next.add(rule.id);
-      return next;
-    });
+  const handleEditRule = useCallback((row) => {
+    setEditingRule(row);
+    setModalOpen(true);
+  }, []);
 
-    try {
-      const res = await api.updateRule(rule.id, { enabled: nextEnabled });
-      const serverRule = res?.data;
-      if (serverRule && typeof serverRule === 'object') {
-        setRules((prev) =>
-          prev.map((r) => (r.id === rule.id ? { ...r, ...serverRule } : r))
-        );
-      }
-      pendingSilentReloadRef.current = true;
-      onDataMutated?.();
-      showToast(
-        nextEnabled ? `Đã bật quy tắc ${ruleLabel}.` : `Đã tắt quy tắc ${ruleLabel}.`,
-        'success'
+  const handleRequestDelete = useCallback((row) => {
+    setDeleteError('');
+    setDeletingRule(row);
+    setDeleteConfirmOpen(true);
+  }, []);
+
+  const handleToggle = useCallback(
+    async (rule) => {
+      const activeFilterChildId = filterChildIdRef.current;
+      const prevEnabled = Boolean(rule.enabled);
+      const nextEnabled = !prevEnabled;
+      const ruleLabel = RULE_TYPE_LABELS[rule.type] || rule.type;
+
+      inFlightByFilterRef.current.set(
+        activeFilterChildId,
+        (inFlightByFilterRef.current.get(activeFilterChildId) || 0) + 1
       );
-    } catch (err) {
+      setError('');
       setRules((prev) =>
-        prev.map((r) => (r.id === rule.id ? { ...r, enabled: prevEnabled } : r))
+        prev.map((r) => (r.id === rule.id ? { ...r, enabled: nextEnabled } : r))
       );
-      setError(formatApiError(err, 'Cập nhật trạng thái quy tắc thất bại.'));
-    } finally {
       setBusyRuleIds((prev) => {
-        if (!prev.has(rule.id)) return prev;
         const next = new Set(prev);
-        next.delete(rule.id);
+        next.add(rule.id);
         return next;
       });
-      inFlightCountRef.current = Math.max(0, inFlightCountRef.current - 1);
-      if (inFlightCountRef.current === 0 && pendingSilentReloadRef.current) {
-        pendingSilentReloadRef.current = false;
-        reload({ silent: true });
+
+      try {
+        const res = await api.updateRule(rule.id, { enabled: nextEnabled });
+        if (filterChildIdRef.current === activeFilterChildId) {
+          const serverRule = res?.data;
+          if (serverRule && typeof serverRule === 'object') {
+            setRules((prev) =>
+              prev.map((r) => (r.id === rule.id ? { ...r, ...serverRule } : r))
+            );
+          }
+          pendingSilentReloadFilterRef.current = activeFilterChildId;
+        }
+        onDataMutated?.();
+        showToast(
+          nextEnabled ? `Đã bật quy tắc ${ruleLabel}.` : `Đã tắt quy tắc ${ruleLabel}.`,
+          'success'
+        );
+      } catch (err) {
+        if (filterChildIdRef.current === activeFilterChildId) {
+          setRules((prev) =>
+            prev.map((r) => (r.id === rule.id ? { ...r, enabled: prevEnabled } : r))
+          );
+          setError(formatApiError(err, 'Cập nhật trạng thái quy tắc thất bại.'));
+        }
+      } finally {
+        setBusyRuleIds((prev) => {
+          if (!prev.has(rule.id)) return prev;
+          const next = new Set(prev);
+          next.delete(rule.id);
+          return next;
+        });
+        const remaining = Math.max(
+          0,
+          (inFlightByFilterRef.current.get(activeFilterChildId) || 1) - 1
+        );
+        if (remaining === 0) {
+          inFlightByFilterRef.current.delete(activeFilterChildId);
+        } else {
+          inFlightByFilterRef.current.set(activeFilterChildId, remaining);
+        }
+        if (
+          remaining === 0 &&
+          filterChildIdRef.current === activeFilterChildId &&
+          pendingSilentReloadFilterRef.current === activeFilterChildId
+        ) {
+          pendingSilentReloadFilterRef.current = null;
+          reload({ silent: true });
+        }
       }
-    }
-  }
+    },
+    [onDataMutated, reload, setError, setRules, showToast]
+  );
 
   async function handleConfirmDelete() {
     if (!deletingRule) return;
@@ -171,7 +215,6 @@ export function Rules({ childrenList = [], onDataMutated }) {
       await api.deleteRule(deletingRule.id);
       await reload();
       onDataMutated?.();
-      setDeleting(false);
       setDeleteConfirmOpen(false);
       showToast(`Đã xóa quy tắc ${ruleLabel}.`, 'success');
     } catch (err) {
@@ -185,50 +228,46 @@ export function Rules({ childrenList = [], onDataMutated }) {
 
   return (
     <div className="kds-rules">
-      <div className="kds-page-header">
-        <div>
-          <div className="kds-rules__title-row">
-            <h1 className="kds-page-header__title">Quy tắc cảnh báo</h1>
-            {!loading && <Badge variant="outline">{rules.length} quy tắc</Badge>}
-          </div>
-          <p className="kds-page-header__subtitle">
-            Chỉ gửi cảnh báo trên KidsGuard (chưa khóa máy). Lịch ngủ/học lưu tham chiếu.
-          </p>
-        </div>
-        <div className="kds-page-header__actions">
-          <ChildMenu
-            childrenList={childrenList}
-            value={filterChildId}
-            onChange={(val) => {
-              if (val) setSearchParams({ childId: val }, { replace: true });
-              else setSearchParams({}, { replace: true });
-            }}
-            allowEmpty
-            emptyLabel="Tất cả hồ sơ trẻ"
-            ariaLabel="Lọc quy tắc theo trẻ"
-            className="kds-rules__filter"
-            align="right"
-          />
-
-          <span
-            className="kds-rules__create-wrap"
-            title={noChildren ? 'Thêm ít nhất 1 hồ sơ trẻ trước khi tạo quy tắc' : undefined}
-          >
-            <Button
-              variant="primary"
-              disabled={noChildren}
-              onClick={() => {
-                setEditingRule(null);
-                setCreateChildId(filterChildId || childrenList[0]?.id || '');
-                setModalOpen(true);
+      <PageHeader
+        title="Quy tắc cảnh báo"
+        badge={!loading ? <Badge variant="outline">{rules.length} quy tắc</Badge> : null}
+        subtitle="Chỉ gửi cảnh báo trên KidsGuard (chưa khóa máy). Lịch ngủ/học lưu tham chiếu."
+        actions={
+          <>
+            <ChildMenu
+              childrenList={childrenList}
+              value={filterChildId}
+              onChange={(val) => {
+                if (val) setSearchParams({ childId: val }, { replace: true });
+                else setSearchParams({}, { replace: true });
               }}
+              allowEmpty
+              emptyLabel="Tất cả hồ sơ trẻ"
+              ariaLabel="Lọc quy tắc theo trẻ"
+              className="kds-rules__filter"
+              align="right"
+            />
+
+            <span
+              className="kds-rules__create-wrap"
+              title={noChildren ? 'Thêm ít nhất 1 hồ sơ trẻ trước khi tạo quy tắc' : undefined}
             >
-              <Icon name="plus" size={16} />
-              Tạo quy tắc
-            </Button>
-          </span>
-        </div>
-      </div>
+              <Button
+                variant="primary"
+                disabled={noChildren}
+                onClick={() => {
+                  setEditingRule(null);
+                  setCreateChildId(filterChildId || childrenList[0]?.id || '');
+                  setModalOpen(true);
+                }}
+              >
+                <Icon name="plus" size={16} />
+                Tạo quy tắc
+              </Button>
+            </span>
+          </>
+        }
+      />
 
       <ErrorBanner message={error} onRetry={reload} className="kds-rules__error" />
 
@@ -247,171 +286,33 @@ export function Rules({ childrenList = [], onDataMutated }) {
               <p className="kds-field__hint">
                 Thêm ít nhất 1 hồ sơ trẻ trước khi tạo quy tắc cảnh báo.
               </p>
-              <Link to="/children" className="kds-btn kds-btn--secondary kds-btn--compact">
+              <Link to="/children" className="kds-btn kds-btn--compact">
                 <Icon name="users" size={14} />
                 Đi tới Hồ sơ trẻ
               </Link>
             </>
           ) : (
-            <p className="kds-field__hint">Bấm Tạo quy tắc để thiết lập giới hạn hoặc cảnh báo ứng dụng.</p>
+            <p className="kds-field__hint">
+              Bấm Tạo quy tắc để thiết lập giới hạn hoặc cảnh báo ứng dụng.
+            </p>
           )}
         </div>
       ) : (
         <div className={`kds-rules__workspace ${refreshing ? 'kds-refreshing' : ''}`.trim()}>
-          <div className="kds-rules__summary-strip" aria-label="Tóm tắt quy tắc cảnh báo">
-            <span className="kds-rules__summary-item">
-              <span className="kds-rules__summary-dot kds-rules__summary-dot--accent" aria-hidden="true" />
-              Đang bật{' '}
-              <strong className="kds-rules__summary-val kds-num">
-                {summary.enabled}/{summary.total}
-              </strong>
-            </span>
-            <span className="kds-rules__summary-sep" aria-hidden="true" />
-            <span className="kds-rules__summary-item">
-              <span className="kds-rules__summary-dot kds-rules__summary-dot--warn" aria-hidden="true" />
-              Giới hạn{' '}
-              <strong className="kds-rules__summary-val kds-num">{summary.limits}</strong>
-            </span>
-            <span className="kds-rules__summary-sep" aria-hidden="true" />
-            <span className="kds-rules__summary-item">
-              <span className="kds-rules__summary-dot kds-rules__summary-dot--danger" aria-hidden="true" />
-              Cảnh báo app{' '}
-              <strong className="kds-rules__summary-val kds-num">{summary.watched}</strong>
-            </span>
-            <span className="kds-rules__summary-sep" aria-hidden="true" />
-            <span className="kds-rules__summary-item">
-              <span className="kds-rules__summary-dot kds-rules__summary-dot--neutral" aria-hidden="true" />
-              Lịch <strong className="kds-rules__summary-val kds-num">{summary.schedules}</strong>
-            </span>
-          </div>
+          <RulesSummaryStrip summary={summary} />
 
           <div className="kds-rules__groups">
-            {groupedRules.map((group) => {
-              const showDemoBadge = group.childIsDemo && !hasDemoLabel(group.childName);
-
-              return (
-                <section
-                  key={group.childId}
-                  className="kds-rules__group"
-                  aria-label={`Quy tắc của ${group.childName}`}
-                >
-                  <header className="kds-rules__group-head">
-                    <div className="kds-rules__group-child">
-                      <Avatar name={group.childName} seed={group.childId} size="sm" />
-                      <h2 className="kds-rules__group-name">{group.childName}</h2>
-                      {showDemoBadge && (
-                        <Badge tone="neutral" variant="outline">
-                          Demo
-                        </Badge>
-                      )}
-                    </div>
-
-                    <div className="kds-rules__group-meta">
-                      <span className="kds-rules__group-count kds-num">
-                        {group.enabledCount}/{group.items.length} đang bật
-                      </span>
-                      <Button
-                        variant="ghost"
-                        size="compact"
-                        onClick={() => {
-                          setEditingRule(null);
-                          setCreateChildId(group.childId);
-                          setModalOpen(true);
-                        }}
-                      >
-                        <Icon name="plus" size={14} />
-                        Thêm
-                      </Button>
-                    </div>
-                  </header>
-
-                  <ul
-                    className="kds-rules__list"
-                    role="list"
-                    aria-label={`Danh sách quy tắc của ${group.childName}`}
-                  >
-                    {group.items.map((row) => {
-                      const tone = RULE_TYPE_TONES[row.type] || 'neutral';
-                      const ruleLabel = RULE_TYPE_LABELS[row.type] || row.type;
-                      const busy = busyRuleIds.has(row.id);
-                      const { target, isMonoTarget, condition } = formatRuleParts(row);
-                      const isPackageTarget =
-                        isMonoTarget && (row.type === 'app_limit' || row.type === 'app_block');
-                      const targetClass = isPackageTarget
-                        ? 'kds-mono'
-                        : isMonoTarget
-                          ? 'kds-num'
-                          : '';
-
-                      return (
-                        <li
-                          key={row.id}
-                          role="listitem"
-                          data-rule-card={row.target_package || row.type}
-                          className={`kds-rules__item kds-rules__item--${tone} ${row.enabled ? '' : 'kds-rules__item--off'}`}
-                        >
-                          <div className="kds-rules__col-type">
-                            <Badge tone={tone}>{ruleLabel}</Badge>
-                          </div>
-
-                          <div className="kds-rules__col-target">
-                            <span className={`kds-rules__target ${targetClass}`.trim()}>
-                              {target}
-                            </span>
-                          </div>
-
-                          <div className="kds-rules__col-cond">
-                            <span className="kds-rules__condition kds-num">{condition}</span>
-                          </div>
-
-                          <div className="kds-rules__col-controls">
-                            <div className="kds-rules__switch-wrap">
-                              <Switch
-                                checked={Boolean(row.enabled)}
-                                disabled={busy}
-                                label={row.enabled ? 'Đang bật' : 'Đang tắt'}
-                                ariaLabel={`${row.enabled ? 'Tắt' : 'Bật'} quy tắc ${ruleLabel} của ${group.childName}`}
-                                onChange={() => handleToggle(row)}
-                              />
-                            </div>
-
-                            <span className="kds-rules__divider" aria-hidden="true" />
-
-                            <div className="kds-rules__actions">
-                              <Button
-                                variant="ghost"
-                                size="compact"
-                                disabled={busy}
-                                onClick={() => {
-                                  setEditingRule(row);
-                                  setModalOpen(true);
-                                }}
-                              >
-                                <Icon name="pencil" size={15} />
-                                Sửa
-                              </Button>
-                              <Button
-                                variant="danger-ghost"
-                                size="compact"
-                                disabled={busy}
-                                onClick={() => {
-                                  setDeleteError('');
-                                  setDeletingRule(row);
-                                  setDeleteConfirmOpen(true);
-                                }}
-                              >
-                                <Icon name="trash" size={15} />
-                                Xóa
-                              </Button>
-                            </div>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
-              );
-            })}
+            {groupedRules.map((group) => (
+              <ChildRulesGroup
+                key={group.childId}
+                group={group}
+                busyRuleIds={busyRuleIds}
+                onAddForChild={handleAddForChild}
+                onToggle={handleToggle}
+                onEdit={handleEditRule}
+                onDelete={handleRequestDelete}
+              />
+            ))}
           </div>
         </div>
       )}

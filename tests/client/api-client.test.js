@@ -190,4 +190,74 @@ describe('api/client.js wrapper', () => {
 
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
   });
+
+  it('throws REQUEST_TIMEOUT when fetch exceeds timeoutMs', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url, init) => {
+        return new Promise((_resolve, reject) => {
+          init.signal.addEventListener(
+            'abort',
+            () => reject(new DOMException('Aborted', 'AbortError')),
+            { once: true }
+          );
+        });
+      })
+    );
+
+    await expect(apiRequest('/api/overview', { timeoutMs: 15 })).rejects.toMatchObject({
+      status: 0,
+      code: 'REQUEST_TIMEOUT',
+    });
+  });
+
+  it('throws REQUEST_TIMEOUT when res.json() stalls past timeoutMs', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url, init) =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: () =>
+            new Promise((_resolve, reject) => {
+              init.signal.addEventListener(
+                'abort',
+                () => reject(new DOMException('Timed out reading JSON', 'AbortError')),
+                { once: true }
+              );
+            }),
+        })
+      )
+    );
+
+    await expect(apiRequest('/api/overview', { timeoutMs: 15 })).rejects.toMatchObject({
+      status: 0,
+      code: 'REQUEST_TIMEOUT',
+    });
+  });
+
+  it('api.logout passes skipAuthRedirect so a 401 does not fire unauthorized callback twice', async () => {
+    setCsrfToken('csrf-logout-test');
+    const onUnauthorized = vi.fn();
+    setOnUnauthorized(onUnauthorized);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({
+          error: { code: 'UNAUTHENTICATED', message: 'Already signed out', details: [] },
+        }),
+      })
+    );
+
+    await expect(api.logout()).rejects.toMatchObject({
+      status: 401,
+      code: 'UNAUTHENTICATED',
+    });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
 });

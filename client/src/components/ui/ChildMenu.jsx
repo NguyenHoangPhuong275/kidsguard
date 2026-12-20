@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useInRouterContext } from 'react-router-dom';
+import { useFloatingPopover } from '../../hooks/useFloatingPopover.js';
+import { useListboxNavigation } from '../../hooks/useListboxNavigation.js';
+import '../../styles/components/menu-base.css';
 import '../../styles/components/child-menu.css';
-import { formatDataSource } from '../../utils/format.js';
+import { formatDataSource, partitionChildrenByDemo } from '../../utils/format.js';
 import { Avatar } from './Avatar.jsx';
 import { Icon } from './Icon.jsx';
-import { computeFloatingMenuStyle, RouteCloseWatcher } from './SelectMenu.jsx';
-
-const CLOSE_DURATION_MS = 120;
+import { RouteCloseWatcher } from './floatingMenu.js';
 
 function getChildMeta(child) {
   if (child?.primary_source) return formatDataSource(child.primary_source);
@@ -34,29 +35,11 @@ export function ChildMenu({
   const demoGroupId = `${autoId}-demo-group`;
   const inRouter = useInRouterContext();
 
-  const rootRef = useRef(null);
-  const triggerRef = useRef(null);
-  const panelRef = useRef(null);
-  const optionRefs = useRef([]);
-  const openedViaKeyboardRef = useRef(false);
-  const pointerDownRef = useRef(false);
-
-  const [open, setOpen] = useState(false);
-  const [rendered, setRendered] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(-1);
-  const [floating, setFloating] = useState({ placement: 'bottom', style: {} });
-
   const selectedValue = value !== undefined && value !== null ? String(value) : '';
   const resolvedAriaLabel = ariaLabel ?? (id ? undefined : 'Chọn hồ sơ trẻ');
 
   const { realChildren, demoChildren, flatOptions, selectedChild, selectedIndex } = useMemo(() => {
-    const real = [];
-    const demo = [];
-    for (const child of childrenList || []) {
-      if (!child) continue;
-      if (child.is_demo) demo.push(child);
-      else real.push(child);
-    }
+    const { realChildren: real, demoChildren: demo } = partitionChildrenByDemo(childrenList);
 
     const opts = [];
     if (allowEmpty) {
@@ -101,240 +84,58 @@ export function ChildMenu({
     };
   }, [childrenList, allowEmpty, emptyLabel, selectedValue]);
 
-  optionRefs.current.length = flatOptions.length;
+  const isDisabled = disabled || flatOptions.length === 0;
 
-  useEffect(() => {
-    setActiveIndex((prev) => {
-      if (flatOptions.length === 0) return -1;
-      if (prev >= flatOptions.length) return flatOptions.length - 1;
-      return prev;
-    });
-  }, [flatOptions.length]);
+  const {
+    rootRef,
+    triggerRef,
+    panelRef,
+    openedViaKeyboardRef,
+    open,
+    rendered,
+    isClosing,
+    floating,
+    openPopover,
+    closePopover,
+    handleRouteClose,
+    handleTriggerMouseDown,
+    consumeTriggerClickViaMouse,
+  } = useFloatingPopover({
+    disabled: isDisabled,
+    align,
+    minWidth: 256,
+    maxWidth: 320,
+    preferredMaxHeight: 300,
+    repositionDep: flatOptions.length,
+  });
 
-  const reposition = useCallback(() => {
-    if (!triggerRef.current) return;
-    setFloating(
-      computeFloatingMenuStyle(triggerRef.current, panelRef.current, {
-        align,
-        minWidth: 256,
-        maxWidth: 320,
-        preferredMaxHeight: 300,
-      })
-    );
-  }, [align]);
+  const {
+    optionRefs,
+    activeIndex,
+    setActiveIndex,
+    selectOption,
+    handleTriggerClick,
+    handleKeyDown,
+  } = useListboxNavigation({
+    options: flatOptions,
+    selectedValue,
+    selectedIndex,
+    disabled: isDisabled,
+    open,
+    rendered,
+    openPopover,
+    closePopover,
+    openedViaKeyboardRef,
+    consumeTriggerClickViaMouse,
+    onSelectValue: onChange,
+  });
 
-  const openMenu = useCallback(
-    (initialIndex, { viaKeyboard = false } = {}) => {
-      if (disabled || flatOptions.length === 0) return;
-      openedViaKeyboardRef.current = viaKeyboard;
-      const targetIdx =
-        typeof initialIndex === 'number'
-          ? initialIndex
-          : selectedIndex >= 0
-            ? selectedIndex
-            : 0;
-      if (triggerRef.current) {
-        setFloating(
-          computeFloatingMenuStyle(triggerRef.current, null, {
-            align,
-            minWidth: 256,
-            maxWidth: 320,
-            preferredMaxHeight: 300,
-          })
-        );
-      }
-      setRendered(true);
-      setOpen(true);
-      setActiveIndex(targetIdx);
-    },
-    [disabled, flatOptions.length, selectedIndex, align]
-  );
-
-  const closeMenu = useCallback(({ viaEscape = false, viaMouse = false } = {}) => {
-    const focusInsidePanel =
-      panelRef.current &&
-      document.activeElement &&
-      panelRef.current.contains(document.activeElement);
-    const shouldFocusTrigger =
-      !viaMouse && (openedViaKeyboardRef.current || Boolean(focusInsidePanel));
-
-    setOpen(false);
-    openedViaKeyboardRef.current = false;
-
-    if (shouldFocusTrigger) {
-      if (triggerRef.current && document.activeElement !== triggerRef.current) {
-        triggerRef.current.focus();
-      }
-    } else if ((viaMouse || viaEscape) && triggerRef.current) {
-      triggerRef.current.blur();
-    }
-  }, []);
-
-  const handleRouteClose = useCallback(() => {
-    setOpen(false);
-    openedViaKeyboardRef.current = false;
-  }, []);
-
-  const selectOption = useCallback(
-    (nextVal, { viaKeyboard = false } = {}) => {
-      onChange?.(nextVal);
-      setOpen(false);
-      openedViaKeyboardRef.current = false;
-      if (viaKeyboard) {
-        if (triggerRef.current && document.activeElement !== triggerRef.current) {
-          triggerRef.current.focus();
-        }
-      } else {
-        triggerRef.current?.blur();
-      }
-    },
-    [onChange]
-  );
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    reposition();
-  }, [open, flatOptions.length, reposition]);
-
-  useEffect(() => {
-    if (open || !rendered) return undefined;
-    const timer = window.setTimeout(() => {
-      setRendered(false);
-      setActiveIndex(-1);
-    }, CLOSE_DURATION_MS);
-    return () => window.clearTimeout(timer);
-  }, [open, rendered]);
-
-  useEffect(() => {
-    if (!open) return undefined;
-
-    const handleOutsidePointer = (event) => {
-      const target = event.target;
-      if (rootRef.current?.contains(target) || panelRef.current?.contains(target)) {
-        return;
-      }
-      setOpen(false);
-      openedViaKeyboardRef.current = false;
-      if (triggerRef.current && document.activeElement === triggerRef.current) {
-        triggerRef.current.blur();
-      }
-    };
-
-    const handleWindowKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-        closeMenu({ viaEscape: true });
-      }
-    };
-
-    const handleResize = () => {
-      setOpen(false);
-      openedViaKeyboardRef.current = false;
-    };
-
-    const handleExternalScroll = (event) => {
-      const target = event.target;
-      if (panelRef.current && (target === panelRef.current || panelRef.current.contains(target))) {
-        return;
-      }
-      setOpen(false);
-      openedViaKeyboardRef.current = false;
-    };
-
-    document.addEventListener('mousedown', handleOutsidePointer);
-    document.addEventListener('touchstart', handleOutsidePointer, { passive: true });
-    window.addEventListener('keydown', handleWindowKeyDown, true);
-    window.addEventListener('resize', handleResize);
-    window.addEventListener('scroll', handleExternalScroll, true);
-
-    return () => {
-      document.removeEventListener('mousedown', handleOutsidePointer);
-      document.removeEventListener('touchstart', handleOutsidePointer);
-      window.removeEventListener('keydown', handleWindowKeyDown, true);
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('scroll', handleExternalScroll, true);
-    };
-  }, [open, closeMenu]);
-
-  useEffect(() => {
-    if (!open || activeIndex < 0) return;
-    const node = optionRefs.current[activeIndex];
-    if (node && typeof node.scrollIntoView === 'function') {
-      node.scrollIntoView({ block: 'nearest' });
-    }
-  }, [open, activeIndex]);
-
-  const handleKeyDown = (event) => {
-    if (disabled || flatOptions.length === 0) return;
-
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      if (!open) {
-        openMenu(selectedIndex >= 0 ? selectedIndex : 0, { viaKeyboard: true });
-      } else {
-        openedViaKeyboardRef.current = true;
-        setActiveIndex((prev) => (prev + 1) % flatOptions.length);
-      }
-      return;
-    }
-
-    if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      if (!open) {
-        openMenu(selectedIndex >= 0 ? selectedIndex : flatOptions.length - 1, { viaKeyboard: true });
-      } else {
-        openedViaKeyboardRef.current = true;
-        setActiveIndex((prev) => (prev <= 0 ? flatOptions.length - 1 : prev - 1));
-      }
-      return;
-    }
-
-    if (event.key === 'Home' && open) {
-      event.preventDefault();
-      openedViaKeyboardRef.current = true;
-      setActiveIndex(0);
-      return;
-    }
-
-    if (event.key === 'End' && open) {
-      event.preventDefault();
-      openedViaKeyboardRef.current = true;
-      setActiveIndex(flatOptions.length - 1);
-      return;
-    }
-
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      if (!open) {
-        openMenu(undefined, { viaKeyboard: true });
-      } else if (activeIndex >= 0 && flatOptions[activeIndex]) {
-        selectOption(flatOptions[activeIndex].value, { viaKeyboard: true });
-      }
-      return;
-    }
-
-    if (event.key === 'Tab' && open) {
-      setOpen(false);
-      openedViaKeyboardRef.current = false;
-    }
-  };
-
-  const isClosing = !open && rendered;
   const activeOptionId =
     open && activeIndex >= 0 && flatOptions[activeIndex]
       ? `${autoId}-opt-${activeIndex}`
       : undefined;
 
-  const rootClasses = [
-    'kds-child-menu',
-    compact ? 'kds-child-menu--compact' : '',
-    open ? 'kds-child-menu--open' : '',
-    className,
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const rootClasses = ['kds-child-menu', className].filter(Boolean).join(' ');
 
   const triggerClasses = [
     'kds-child-menu__trigger',
@@ -346,7 +147,7 @@ export function ChildMenu({
 
   const panelClasses = [
     'kds-child-menu__panel',
-    floating.placement === 'top' ? 'kds-child-menu__panel--top' : 'kds-child-menu__panel--bottom',
+    floating.placement === 'top' ? 'kds-child-menu__panel--top' : '',
     isClosing ? 'kds-child-menu__panel--closing' : '',
   ]
     .filter(Boolean)
@@ -354,7 +155,46 @@ export function ChildMenu({
 
   const emptyOffset = allowEmpty ? 1 : 0;
   const demoOffset = emptyOffset + realChildren.length;
-  const isDisabled = disabled || flatOptions.length === 0;
+
+  const renderChildOption = (child, flatIdx) => {
+    const val = String(child.id);
+    const isSelected = val === selectedValue;
+    const isHighlighted = activeIndex === flatIdx;
+    const opt = flatOptions[flatIdx];
+
+    return (
+      <button
+        key={val}
+        ref={(el) => {
+          optionRefs.current[flatIdx] = el;
+        }}
+        id={`${autoId}-opt-${flatIdx}`}
+        type="button"
+        role="option"
+        tabIndex={-1}
+        aria-selected={isSelected}
+        className={[
+          'kds-child-menu__option',
+          isSelected ? 'kds-child-menu__option--selected' : '',
+          isHighlighted ? 'kds-child-menu__option--active' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        onMouseDown={(e) => e.preventDefault()}
+        onMouseEnter={() => setActiveIndex(flatIdx)}
+        onClick={() => selectOption(opt)}
+      >
+        <Avatar name={child.display_name} seed={child.id} size="xs" />
+        <span className="kds-child-menu__opt-text">
+          <span className="kds-child-menu__opt-name">{child.display_name}</span>
+          <span className="kds-child-menu__opt-meta">{getChildMeta(child)}</span>
+        </span>
+        <span className="kds-child-menu__opt-check" aria-hidden="true">
+          {isSelected && <Icon name="check" size={14} />}
+        </span>
+      </button>
+    );
+  };
 
   const panelNode = rendered ? (
     <div
@@ -390,7 +230,7 @@ export function ChildMenu({
               .join(' ')}
             onMouseDown={(e) => e.preventDefault()}
             onMouseEnter={() => setActiveIndex(0)}
-            onClick={() => selectOption('')}
+            onClick={() => selectOption(flatOptions[0])}
           >
             <span className="kds-child-menu__empty-icon" aria-hidden="true">
               <Icon name="users" size={14} />
@@ -413,44 +253,7 @@ export function ChildMenu({
           <div id={realGroupId} className="kds-child-menu__group-label">
             Hồ sơ trẻ thật
           </div>
-          {realChildren.map((child, idx) => {
-            const flatIdx = emptyOffset + idx;
-            const val = String(child.id);
-            const isSelected = val === selectedValue;
-            const isHighlighted = activeIndex === flatIdx;
-            return (
-              <button
-                key={val}
-                ref={(el) => {
-                  optionRefs.current[flatIdx] = el;
-                }}
-                id={`${autoId}-opt-${flatIdx}`}
-                type="button"
-                role="option"
-                tabIndex={-1}
-                aria-selected={isSelected}
-                className={[
-                  'kds-child-menu__option',
-                  isSelected ? 'kds-child-menu__option--selected' : '',
-                  isHighlighted ? 'kds-child-menu__option--active' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                onMouseDown={(e) => e.preventDefault()}
-                onMouseEnter={() => setActiveIndex(flatIdx)}
-                onClick={() => selectOption(val)}
-              >
-                <Avatar name={child.display_name} seed={child.id} size="xs" />
-                <span className="kds-child-menu__opt-text">
-                  <span className="kds-child-menu__opt-name">{child.display_name}</span>
-                  <span className="kds-child-menu__opt-meta">{getChildMeta(child)}</span>
-                </span>
-                <span className="kds-child-menu__opt-check" aria-hidden="true">
-                  {isSelected && <Icon name="check" size={14} />}
-                </span>
-              </button>
-            );
-          })}
+          {realChildren.map((child, idx) => renderChildOption(child, emptyOffset + idx))}
         </div>
       )}
 
@@ -463,44 +266,7 @@ export function ChildMenu({
           <div id={demoGroupId} className="kds-child-menu__group-label">
             Dữ liệu mẫu
           </div>
-          {demoChildren.map((child, idx) => {
-            const flatIdx = demoOffset + idx;
-            const val = String(child.id);
-            const isSelected = val === selectedValue;
-            const isHighlighted = activeIndex === flatIdx;
-            return (
-              <button
-                key={val}
-                ref={(el) => {
-                  optionRefs.current[flatIdx] = el;
-                }}
-                id={`${autoId}-opt-${flatIdx}`}
-                type="button"
-                role="option"
-                tabIndex={-1}
-                aria-selected={isSelected}
-                className={[
-                  'kds-child-menu__option',
-                  isSelected ? 'kds-child-menu__option--selected' : '',
-                  isHighlighted ? 'kds-child-menu__option--active' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                onMouseDown={(e) => e.preventDefault()}
-                onMouseEnter={() => setActiveIndex(flatIdx)}
-                onClick={() => selectOption(val)}
-              >
-                <Avatar name={child.display_name} seed={child.id} size="xs" />
-                <span className="kds-child-menu__opt-text">
-                  <span className="kds-child-menu__opt-name">{child.display_name}</span>
-                  <span className="kds-child-menu__opt-meta">{getChildMeta(child)}</span>
-                </span>
-                <span className="kds-child-menu__opt-check" aria-hidden="true">
-                  {isSelected && <Icon name="check" size={14} />}
-                </span>
-              </button>
-            );
-          })}
+          {demoChildren.map((child, idx) => renderChildOption(child, demoOffset + idx))}
         </div>
       )}
     </div>
@@ -522,15 +288,8 @@ export function ChildMenu({
         aria-label={resolvedAriaLabel}
         disabled={isDisabled}
         className={triggerClasses}
-        onMouseDown={() => {
-          pointerDownRef.current = true;
-        }}
-        onClick={() => {
-          const viaMouse = pointerDownRef.current;
-          pointerDownRef.current = false;
-          if (open) closeMenu({ viaMouse });
-          else openMenu(undefined, { viaKeyboard: !viaMouse });
-        }}
+        onMouseDown={handleTriggerMouseDown}
+        onClick={handleTriggerClick}
         onKeyDown={handleKeyDown}
       >
         <span className="kds-child-menu__value">

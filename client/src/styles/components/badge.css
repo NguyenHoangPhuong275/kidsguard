@@ -17,7 +17,7 @@
 .kds-badge--accent {
   background-color: var(--kds-accent-soft);
   border-color: var(--kds-accent-border);
-  color: var(--kds-accent-badge-ink);
+  color: var(--kds-accent-text);
 }
 
 .kds-badge--ok {

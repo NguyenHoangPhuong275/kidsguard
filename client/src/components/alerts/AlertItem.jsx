@@ -1,10 +1,14 @@
 import '../../styles/components/alert-item.css';
-import { ALERT_TYPE_LABELS, formatDateTime, hasDemoLabel } from '../../utils/format.js';
+import {
+  ALERT_TYPE_LABELS,
+  formatDateTime,
+  getAlertSeverityTone,
+  hasDemoLabel,
+} from '../../utils/format.js';
 import { Badge } from '../ui/Badge.jsx';
 
 export function AlertItem({ alert, timeZone, showChildBadge = false, action = null }) {
-  const severityTone =
-    alert.severity === 'critical' ? 'danger' : alert.severity === 'warning' ? 'warn' : 'accent';
+  const severityTone = getAlertSeverityTone(alert.severity);
   const showDemoTag =
     Boolean(alert.child_is_demo) &&
     !hasDemoLabel(alert.message) &&

@@ -104,19 +104,7 @@ export async function getChildUsage(
   pool,
   { parentId, childId, parentTimezone, days, from, to, source }
 ) {
-  const childRes = await pool.query(
-    `SELECT c.id, c.parent_id, c.display_name, c.timezone, c.primary_source, c.status,
-            r.config AS daily_limit_config
-     FROM children c
-     LEFT JOIN rules r
-       ON r.child_id = c.id AND r.type = 'daily_limit' AND r.enabled = true
-     WHERE c.id = $1 AND c.parent_id = $2`,
-    [childId, parentId]
-  );
-  const child = childRes.rows[0];
-  if (!child) {
-    throw new AppError(404, 'CHILD_NOT_FOUND', 'Không tìm thấy hồ sơ trẻ.');
-  }
+  const child = await requireOwnedChild(pool, { parentId, childId, preset: 'usage' });
 
   const effectiveTimezone = child.timezone || parentTimezone;
   const effectiveSource = source || child.primary_source;
@@ -134,7 +122,6 @@ export async function getChildUsage(
               COALESCE(SUM(launch_count), 0)::int AS launch_count
        FROM scoped
        GROUP BY date
-       ORDER BY date ASC
      ),
      top_apps AS (
        SELECT package_name,
@@ -147,7 +134,7 @@ export async function getChildUsage(
        LIMIT $5
      )
      SELECT
-       COALESCE((SELECT json_agg(daily ORDER BY date ASC) FROM daily), '[]'::json) AS daily,
+       COALESCE((SELECT json_agg(daily) FROM daily), '[]'::json) AS daily,
        COALESCE(
          (SELECT json_agg(top_apps ORDER BY foreground_seconds DESC, package_name ASC) FROM top_apps),
          '[]'::json
@@ -183,13 +170,22 @@ export async function getChildUsage(
 
 export async function getChildAppsByDate(
   pool,
-  { parentId, childId, parentTimezone, date, source }
+  { parentId, childId, parentTimezone, date, source, now = new Date() }
 ) {
+  if (date !== undefined && !isValidDateString(date)) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Tham số date phải đúng định dạng YYYY-MM-DD.');
+  }
   const child = await requireOwnedChild(pool, { parentId, childId, preset: 'summary' });
   const effectiveTimezone = child.timezone || parentTimezone;
-  const targetDate = date || formatDateInTimeZone(new Date(), effectiveTimezone);
-  if (!isValidDateString(targetDate)) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'Tham số date phải đúng định dạng YYYY-MM-DD.');
+  const today = formatDateInTimeZone(now, effectiveTimezone);
+  const targetDate = date || today;
+  const maxDate = shiftDateString(today, 1);
+  if (targetDate < MIN_USAGE_DATE || targetDate > maxDate) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      `Ngày truy vấn phải nằm trong ${MIN_USAGE_DATE} đến ${maxDate}.`
+    );
   }
 
   const effectiveSource = source || child.primary_source;

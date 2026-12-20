@@ -1,5 +1,5 @@
 const SENSITIVE_KEY_PATTERN =
-  /(token|cookie|secret|password|hash|authorization|encrypted|code_verifier|nonce|csrf|session|credential|api_key|private_key|encryption_key)/i;
+  /(token|cookie|secret|password|hash|authorization|encrypted|code[-_]?verifier|nonce|csrf|session|credential|api[-_]?key|private[-_]?key|encryption[-_]?key)/i;
 
 export const REDACTED_MARKER = Object.freeze({ redacted: true });
 
@@ -7,7 +7,9 @@ export function sanitizeAuditPayload(value) {
   if (value === null || value === undefined) return null;
   if (value instanceof Date) return value.toISOString();
   if (typeof value === 'bigint') return String(value);
-  if (Buffer.isBuffer(value) || ArrayBuffer.isView(value)) return '[REDACTED]';
+  if (Buffer.isBuffer(value) || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
+    return '[REDACTED]';
+  }
   if (Array.isArray(value)) {
     return value.map((item) => sanitizeAuditPayload(item));
   }

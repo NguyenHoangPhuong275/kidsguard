@@ -1,196 +1,91 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useInRouterContext } from 'react-router-dom';
+import { useFloatingPopover } from '../../hooks/useFloatingPopover.js';
+import '../../styles/components/menu-base.css';
 import '../../styles/components/account-menu.css';
 import { Avatar } from '../ui/Avatar.jsx';
 import { Icon } from '../ui/Icon.jsx';
+import { RouteCloseWatcher } from '../ui/floatingMenu.js';
 import { preloadRoute } from './navItems.js';
 
-const CLOSE_DURATION_MS = 120;
-const VIEWPORT_MARGIN = 12;
-const PANEL_OFFSET = 8;
-const ESTIMATED_PANEL_HEIGHT = 188;
-
 export function AccountMenu({ parent, onLogout }) {
-  const location = useLocation();
   const menuId = useId();
-  const triggerRef = useRef(null);
-  const panelRef = useRef(null);
+  const inRouter = useInRouterContext();
   const itemRefs = useRef([]);
-  const pendingFocusIndexRef = useRef(null);
-  const openedViaKeyboardRef = useRef(false);
-
-  const [open, setOpen] = useState(false);
-  const [rendered, setRendered] = useState(false);
-  const [panelPos, setPanelPos] = useState(null);
+  const pendingFocusTargetRef = useRef(null);
 
   const parentName = parent?.name || 'Phụ huynh';
   const parentEmail = parent?.email || '';
 
-  const computePanelPosition = useCallback(() => {
-    const trigger = triggerRef.current;
-    if (!trigger || typeof window === 'undefined') return null;
-
-    const rect = trigger.getBoundingClientRect();
-    const viewportW = document.documentElement.clientWidth || window.innerWidth || 1024;
-    const viewportH = window.innerHeight || document.documentElement.clientHeight || 768;
-
-    const width = Math.min(276, Math.max(236, viewportW - VIEWPORT_MARGIN * 2));
-    const measuredHeight = panelRef.current?.offsetHeight || ESTIMATED_PANEL_HEIGHT;
-
-    let left = rect.right - width;
-    left = Math.max(VIEWPORT_MARGIN, Math.min(left, viewportW - width - VIEWPORT_MARGIN));
-
-    let top = rect.bottom + PANEL_OFFSET;
-    let originY = 'top';
-    if (
-      top + measuredHeight > viewportH - VIEWPORT_MARGIN &&
-      rect.top - PANEL_OFFSET - measuredHeight >= VIEWPORT_MARGIN
-    ) {
-      top = Math.max(VIEWPORT_MARGIN, rect.top - measuredHeight - PANEL_OFFSET);
-      originY = 'bottom';
-    }
-
-    return {
-      top: Math.round(top),
-      left: Math.round(left),
-      width: Math.round(width),
-      transformOrigin: `${originY} right`,
-    };
-  }, []);
+  const {
+    rootRef,
+    triggerRef,
+    panelRef,
+    open,
+    rendered,
+    isClosing,
+    floating,
+    openPopover,
+    closePopover,
+    handleRouteClose,
+    handleTriggerMouseDown,
+    consumeTriggerClickViaMouse,
+  } = useFloatingPopover({
+    align: 'right',
+    minWidth: 236,
+    maxWidth: 276,
+    preferredMaxHeight: 280,
+    margin: 12,
+    gap: 8,
+  });
 
   const openMenu = useCallback(
-    (focusIndex = null, viaKeyboard = false) => {
-      openedViaKeyboardRef.current = viaKeyboard;
-      pendingFocusIndexRef.current = focusIndex;
-      setPanelPos(computePanelPosition());
-      setRendered(true);
-      setOpen(true);
+    (focusTarget = null, viaKeyboard = false) => {
+      pendingFocusTargetRef.current = focusTarget;
+      openPopover({ viaKeyboard });
     },
-    [computePanelPosition]
+    [openPopover]
   );
 
-  const closeMenu = useCallback(({ restoreFocus = false, blurTrigger = false } = {}) => {
-    setOpen(false);
-    if (restoreFocus) {
-      triggerRef.current?.focus();
-    } else if (blurTrigger) {
-      triggerRef.current?.blur();
+  useEffect(() => {
+    if (!open || !pendingFocusTargetRef.current) return;
+    const target = pendingFocusTargetRef.current;
+    pendingFocusTargetRef.current = null;
+
+    const items = itemRefs.current.filter(Boolean);
+    if (items.length === 0) return;
+    const node = target === 'last' ? items[items.length - 1] : items[0];
+    if (node && typeof node.focus === 'function') {
+      node.focus();
     }
-  }, []);
-
-  // Close on route change
-  useEffect(() => {
-    setOpen(false);
-  }, [location.pathname]);
-
-  // Unmount panel after exit transition completes
-  useEffect(() => {
-    if (open || !rendered) return undefined;
-    const timer = window.setTimeout(() => setRendered(false), CLOSE_DURATION_MS);
-    return () => window.clearTimeout(timer);
-  }, [open, rendered]);
-
-  // Keep closing panel strictly non-interactive via inert (Bug #12)
-  useEffect(() => {
-    const panel = panelRef.current;
-    if (!panel) return;
-    panel.inert = !open;
-  }, [open, rendered]);
-
-  // Re-measure fixed coordinates once portal mounts
-  useLayoutEffect(() => {
-    if (!open || !rendered) return;
-    const nextPos = computePanelPosition();
-    if (!nextPos) return;
-    setPanelPos((prev) =>
-      prev &&
-      prev.top === nextPos.top &&
-      prev.left === nextPos.left &&
-      prev.width === nextPos.width &&
-      prev.transformOrigin === nextPos.transformOrigin
-        ? prev
-        : nextPos
-    );
-  }, [open, rendered, computePanelPosition]);
-
-  // Outside pointer, capture-phase Escape, resize & external scroll close (Bugs #3, #4, #12)
-  useEffect(() => {
-    if (!open) return undefined;
-
-    if (typeof pendingFocusIndexRef.current === 'number') {
-      const idx = pendingFocusIndexRef.current;
-      pendingFocusIndexRef.current = null;
-      const target = itemRefs.current[idx];
-      if (target && typeof target.focus === 'function') {
-        target.focus();
-      }
-    }
-
-    const handleOutsidePointer = (event) => {
-      const target = event.target;
-      if (triggerRef.current?.contains(target)) return;
-      if (panelRef.current?.contains(target)) return;
-      closeMenu({ restoreFocus: false, blurTrigger: true });
-    };
-
-    const handleCaptureKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-        const focusInsidePanel = Boolean(
-          panelRef.current && panelRef.current.contains(document.activeElement)
-        );
-        const shouldRestore = openedViaKeyboardRef.current || focusInsidePanel;
-        closeMenu({
-          restoreFocus: shouldRestore,
-          blurTrigger: !shouldRestore,
-        });
-      }
-    };
-
-    const handleResize = () => {
-      closeMenu({ restoreFocus: false, blurTrigger: false });
-    };
-
-    const handleScroll = (event) => {
-      if (panelRef.current && panelRef.current.contains(event.target)) return;
-      closeMenu({ restoreFocus: false, blurTrigger: false });
-    };
-
-    document.addEventListener('mousedown', handleOutsidePointer);
-    document.addEventListener('touchstart', handleOutsidePointer, { passive: true });
-    document.addEventListener('keydown', handleCaptureKeyDown, true);
-    window.addEventListener('resize', handleResize);
-    window.addEventListener('scroll', handleScroll, true);
-
-    return () => {
-      document.removeEventListener('mousedown', handleOutsidePointer);
-      document.removeEventListener('touchstart', handleOutsidePointer);
-      document.removeEventListener('keydown', handleCaptureKeyDown, true);
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('scroll', handleScroll, true);
-    };
-  }, [open, closeMenu]);
+  }, [open]);
 
   const handleTriggerKeyDown = (event) => {
     if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown') {
       event.preventDefault();
-      if (!open) openMenu(0, true);
-      else itemRefs.current[0]?.focus();
+      if (!open) {
+        openMenu('first', true);
+      } else {
+        const items = itemRefs.current.filter(Boolean);
+        items[0]?.focus();
+      }
       return;
     }
 
     if (event.key === 'ArrowUp') {
       event.preventDefault();
-      if (!open) openMenu(1, true);
-      else itemRefs.current[1]?.focus();
+      if (!open) {
+        openMenu('last', true);
+      } else {
+        const items = itemRefs.current.filter(Boolean);
+        items[items.length - 1]?.focus();
+      }
       return;
     }
 
     if (event.key === 'Tab' && open) {
-      closeMenu({ restoreFocus: false, blurTrigger: false });
+      closePopover({ restoreFocus: false, blurTrigger: false });
     }
   };
 
@@ -226,7 +121,7 @@ export function AccountMenu({ parent, onLogout }) {
     }
 
     if (event.key === 'Tab') {
-      closeMenu({ restoreFocus: false, blurTrigger: false });
+      closePopover({ restoreFocus: false, blurTrigger: false });
     }
   };
 
@@ -236,7 +131,13 @@ export function AccountMenu({ parent, onLogout }) {
     }
   };
 
-  const isClosing = !open && rendered;
+  const panelClasses = [
+    'kds-account-menu__panel',
+    floating.placement === 'top' ? 'kds-account-menu__panel--top' : '',
+    isClosing ? 'kds-account-menu__panel--closing' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   const panelNode = rendered ? (
     <div
@@ -244,25 +145,14 @@ export function AccountMenu({ parent, onLogout }) {
       id={open ? menuId : undefined}
       role={open ? 'menu' : undefined}
       aria-label={open ? 'Tài khoản phụ huynh' : undefined}
-      aria-hidden={!open || undefined}
-      className={`kds-account-menu__panel ${isClosing ? 'kds-account-menu__panel--closing' : ''}`.trim()}
-      style={
-        panelPos
-          ? {
-              top: `${panelPos.top}px`,
-              left: `${panelPos.left}px`,
-              width: `${panelPos.width}px`,
-              transformOrigin: panelPos.transformOrigin,
-            }
-          : undefined
-      }
+      aria-hidden={isClosing || undefined}
+      inert={isClosing}
+      className={panelClasses}
+      style={floating.style}
       onMouseDown={handleChromeMouseDown}
       onKeyDown={handleMenuKeyDown}
     >
-      <div
-        className="kds-account-menu__head"
-        onMouseDown={(event) => event.preventDefault()}
-      >
+      <div className="kds-account-menu__head">
         <Avatar name={parentName} seed={parentEmail || parentName} size="sm" />
         <div className="kds-account-menu__head-meta">
           <div className="kds-account-menu__head-name">{parentName}</div>
@@ -270,11 +160,7 @@ export function AccountMenu({ parent, onLogout }) {
         </div>
       </div>
 
-      <div
-        className="kds-account-menu__divider"
-        role="separator"
-        onMouseDown={(event) => event.preventDefault()}
-      />
+      <div className="kds-account-menu__divider" role="separator" />
 
       <Link
         ref={(el) => {
@@ -285,17 +171,13 @@ export function AccountMenu({ parent, onLogout }) {
         className="kds-account-menu__item"
         onMouseEnter={() => preloadRoute('/settings')}
         onFocus={() => preloadRoute('/settings')}
-        onClick={() => closeMenu({ restoreFocus: false, blurTrigger: true })}
+        onClick={() => closePopover({ restoreFocus: false, blurTrigger: true })}
       >
         <Icon name="settings" size={15} className="kds-account-menu__item-icon" />
         <span>Cài đặt tài khoản</span>
       </Link>
 
-      <div
-        className="kds-account-menu__divider"
-        role="separator"
-        onMouseDown={(event) => event.preventDefault()}
-      />
+      <div className="kds-account-menu__divider" role="separator" />
 
       <button
         ref={(el) => {
@@ -305,7 +187,7 @@ export function AccountMenu({ parent, onLogout }) {
         role="menuitem"
         className="kds-account-menu__item kds-account-menu__item--danger"
         onClick={() => {
-          closeMenu({ restoreFocus: false, blurTrigger: true });
+          closePopover({ restoreFocus: false, blurTrigger: true });
           onLogout?.();
         }}
       >
@@ -316,7 +198,8 @@ export function AccountMenu({ parent, onLogout }) {
   ) : null;
 
   return (
-    <div className={`kds-account-menu ${open ? 'kds-account-menu--open' : ''}`.trim()}>
+    <div ref={rootRef} className="kds-account-menu">
+      {inRouter && open && <RouteCloseWatcher onPathChange={handleRouteClose} />}
       <button
         ref={triggerRef}
         type="button"
@@ -327,17 +210,13 @@ export function AccountMenu({ parent, onLogout }) {
         aria-label="Tài khoản phụ huynh"
         onMouseEnter={() => preloadRoute('/settings')}
         onFocus={() => preloadRoute('/settings')}
-        onMouseDown={() => {
-          openedViaKeyboardRef.current = false;
-        }}
+        onMouseDown={handleTriggerMouseDown}
         onClick={() => {
+          const viaMouse = consumeTriggerClickViaMouse();
           if (open) {
-            closeMenu({
-              restoreFocus: false,
-              blurTrigger: !openedViaKeyboardRef.current,
-            });
+            closePopover({ viaMouse });
           } else {
-            openMenu(null, false);
+            openMenu(viaMouse ? null : 'first', !viaMouse);
           }
         }}
         onKeyDown={handleTriggerKeyDown}

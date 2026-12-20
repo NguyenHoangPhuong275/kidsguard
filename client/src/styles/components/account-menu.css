@@ -1,29 +1,4 @@
-@keyframes kds-account-menu-in {
-  from {
-    opacity: 0;
-    transform: translateY(-3px) scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes kds-account-menu-out {
-  from {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-2px) scale(0.99);
-  }
-}
-
 .kds-account-menu {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
   flex-shrink: 0;
 }
 
@@ -46,16 +21,6 @@
     color var(--kds-dur-fast) var(--kds-ease-out);
 }
 
-/* Preserve 44px accessible touch target around the 38px visual trigger */
-.kds-account-menu__trigger::after {
-  content: '';
-  position: absolute;
-  top: -3px;
-  bottom: -3px;
-  left: 0;
-  right: 0;
-}
-
 .kds-account-menu__trigger:hover {
   background-color: var(--kds-surface);
   border-color: var(--kds-border);
@@ -69,17 +34,6 @@
   box-shadow: 0 0 0 2px var(--kds-accent-glow);
 }
 
-.kds-account-menu__trigger:focus:not(:focus-visible) {
-  outline: none;
-}
-
-.kds-account-menu__trigger:focus-visible {
-  border-color: var(--kds-focus-ring);
-  outline: 1.5px solid var(--kds-focus-ring);
-  outline-offset: 0;
-  box-shadow: none;
-}
-
 .kds-account-menu__name {
   max-width: 184px;
   font-size: 13px;
@@ -90,40 +44,9 @@
   white-space: nowrap;
 }
 
-.kds-account-menu__chevron {
-  color: var(--kds-ink-3);
-  transition:
-    transform 220ms var(--kds-ease-out),
-    color var(--kds-dur-fast) var(--kds-ease-out);
-}
-
-.kds-account-menu__trigger:hover .kds-account-menu__chevron,
-.kds-account-menu__chevron--open {
-  color: var(--kds-accent);
-}
-
-.kds-account-menu__chevron--open {
-  transform: rotate(180deg);
-}
-
-/* Portaled Floating Frosted-Glass Popover Panel */
 .kds-account-menu__panel {
   position: fixed;
-  z-index: var(--kds-z-popover);
-  padding: 6px;
-  background-color: var(--kds-glass-popover);
-  backdrop-filter: var(--kds-glass-blur);
-  -webkit-backdrop-filter: var(--kds-glass-blur);
-  border: 1px solid var(--kds-border-strong);
-  border-radius: 14px;
-  box-shadow: var(--kds-shadow-popover);
   transform-origin: top right;
-  animation: kds-account-menu-in 150ms var(--kds-ease-out) both;
-}
-
-.kds-account-menu__panel--closing {
-  pointer-events: none;
-  animation: kds-account-menu-out 120ms var(--kds-ease-smooth) forwards;
 }
 
 .kds-account-menu__head {
@@ -163,9 +86,7 @@
 }
 
 .kds-account-menu__divider {
-  height: 1px;
   margin: 4px 6px;
-  background-color: var(--kds-border-subtle);
 }
 
 .kds-account-menu__item {

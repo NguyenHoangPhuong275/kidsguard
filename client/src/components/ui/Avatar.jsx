@@ -24,7 +24,7 @@ function getAvatarToneIndex(seed = '') {
   return hash % 6;
 }
 
-export function getMonogram(label = '') {
+function getMonogram(label = '') {
   const cleaned = String(label || '')
     .replace(/\s*\([^)]*\)/g, '')
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
