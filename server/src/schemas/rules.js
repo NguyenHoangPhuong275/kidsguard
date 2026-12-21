@@ -1,8 +1,8 @@
 import { AppError } from '../lib/errors.js';
+import { isValidPackageIdentifier } from '../lib/validation.js';
 import { positiveIdSchema } from './common.js';
 
 const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
-const PACKAGE_RE = /^[a-zA-Z0-9._-]+$/;
 
 const RULE_TYPES = ['daily_limit', 'bedtime', 'school_time', 'app_block', 'app_limit'];
 
@@ -95,12 +95,12 @@ function normalizeTargetPackage(type, rawPackage) {
   const normalized = typeof rawPackage === 'string' ? rawPackage.trim() || null : rawPackage ?? null;
 
   if (needsPackage) {
-    if (!normalized || !PACKAGE_RE.test(normalized)) {
+    if (!normalized || !isValidPackageIdentifier(normalized, { maxLength: 200 })) {
       throw new AppError(
         400,
         'VALIDATION_ERROR',
-        'target_package là bắt buộc và chỉ gồm chữ, số, dấu chấm, gạch ngang, gạch dưới.',
-        [{ field: 'target_package', message: 'Tên gói ứng dụng không hợp lệ' }]
+        'target_package là bắt buộc và chỉ gồm chữ, số, dấu chấm, gạch ngang, gạch dưới (có thể kèm tiền tố như web:youtube.com hoặc win:chrome).',
+        [{ field: 'target_package', message: 'Tên gói ứng dụng hoặc tên miền không hợp lệ' }]
       );
     }
     return normalized;

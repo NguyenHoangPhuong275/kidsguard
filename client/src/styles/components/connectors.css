@@ -1,0 +1,1079 @@
+/* KidsGuard v6 External Platform Connectors & Delivery Debug Timeline
+ * Luminous Bento & Frosted Tactile Light surfaces for Telegram, Discord,
+ * Custom Webhook, NextDNS, and AdGuard Home integrations.
+ */
+
+.kds-connectors {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.kds-connectors__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  border-radius: var(--kds-radius-md);
+  border: 1px solid var(--kds-border-subtle);
+  background-color: var(--kds-subtle-band);
+  font-size: 12px;
+  color: var(--kds-ink-2);
+  min-width: 0;
+}
+
+.kds-connectors__summary-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.kds-connectors__summary-item strong {
+  color: var(--kds-ink);
+  font-weight: 600;
+}
+
+.kds-connectors__summary-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--kds-radius-pill);
+  background-color: var(--kds-ink-muted);
+  flex-shrink: 0;
+}
+
+.kds-connectors__summary-dot--ok {
+  background-color: var(--kds-safe);
+}
+
+.kds-connectors__summary-dot--danger {
+  background-color: var(--kds-danger);
+}
+
+.kds-connectors__summary-dot--neutral {
+  background-color: var(--kds-ink-muted);
+}
+
+.kds-connectors__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.kds-connectors__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 20px;
+  border-radius: var(--kds-radius-md);
+  border: 1px dashed var(--kds-border-strong);
+  background-color: var(--kds-subtle-band);
+  text-align: center;
+  color: var(--kds-ink-2);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.kds-connectors__empty p {
+  max-width: 520px;
+}
+
+/* Individual Connector Bento Card */
+.kds-connector-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--kds-radius-lg);
+  border: 1px solid var(--kds-border);
+  background-color: var(--kds-surface);
+  box-shadow: var(--kds-shadow-card);
+  overflow: hidden;
+  transition:
+    border-color var(--kds-dur-fast) var(--kds-ease-out),
+    box-shadow var(--kds-dur-fast) var(--kds-ease-out),
+    background-color var(--kds-dur-fast) var(--kds-ease-out);
+}
+
+.kds-connector-card::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: 6px;
+  width: 3px;
+  border-radius: var(--kds-radius-pill);
+  background-color: var(--kds-ink-muted);
+  transition:
+    background-color var(--kds-dur-base) var(--kds-ease-out),
+    opacity var(--kds-dur-base) var(--kds-ease-out);
+}
+
+.kds-connector-card--active::before {
+  background-color: var(--kds-safe);
+}
+
+.kds-connector-card--error {
+  border-color: var(--kds-danger-border);
+}
+
+.kds-connector-card--error::before {
+  background-color: var(--kds-danger);
+}
+
+.kds-connector-card--disabled {
+  background-color: var(--kds-subtle-band);
+}
+
+.kds-connector-card--disabled::before {
+  background-color: var(--kds-ink-muted);
+  opacity: 0.55;
+}
+
+.kds-connector-card--disabled .kds-connector-card__name {
+  color: var(--kds-ink-2);
+}
+
+.kds-connector-card__top {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px 14px 22px;
+  min-width: 0;
+}
+
+.kds-connector-card__identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.kds-connector-card__icon {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--kds-radius-sm);
+  border: 1px solid var(--kds-border);
+  background-color: var(--kds-surface-2);
+  color: var(--kds-ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.kds-connector-card__icon--telegram {
+  background-color: var(--kds-accent-soft);
+  border-color: var(--kds-accent-border);
+  color: var(--kds-accent);
+}
+
+.kds-connector-card__icon--discord {
+  background-color: var(--kds-avatar-1-bg);
+  border-color: var(--kds-avatar-1-bd);
+  color: var(--kds-avatar-1-ink);
+}
+
+.kds-connector-card__icon--webhook {
+  background-color: var(--kds-avatar-5-bg);
+  border-color: var(--kds-avatar-5-bd);
+  color: var(--kds-avatar-5-ink);
+}
+
+.kds-connector-card__icon--nextdns {
+  background-color: var(--kds-avatar-0-bg);
+  border-color: var(--kds-avatar-0-bd);
+  color: var(--kds-avatar-0-ink);
+}
+
+.kds-connector-card__icon--adguard_home {
+  background-color: var(--kds-safe-soft);
+  border-color: var(--kds-safe-border);
+  color: var(--kds-safe-ink);
+}
+
+.kds-connector-card__info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kds-connector-card__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.kds-connector-card__name {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--kds-ink);
+  overflow-wrap: anywhere;
+}
+
+.kds-connector-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--kds-ink-3);
+  min-width: 0;
+}
+
+.kds-connector-card__meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.kds-connector-card__meta .kds-mono {
+  font-size: 12px;
+  color: var(--kds-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.kds-connector-card__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: var(--kds-radius-sm);
+  border: 1px solid var(--kds-danger-border);
+  background-color: var(--kds-danger-soft);
+  color: var(--kds-danger-ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.kds-connector-card__error svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* Responsive Action Bar (>= 44x44px effective touch targets) */
+.kds-connector-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 18px 10px 22px;
+  border-top: 1px solid var(--kds-border-subtle);
+  background-color: var(--kds-subtle-band);
+  min-width: 0;
+}
+
+.kds-connector-card__actions-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kds-connector-card__actions .kds-btn,
+.kds-connector-card__actions button {
+  min-height: var(--kds-control-height);
+}
+
+.kds-connector-card__expand-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--kds-control-height);
+  min-height: var(--kds-control-height);
+}
+
+.kds-connector-card__chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform var(--kds-dur-fast) var(--kds-ease-out);
+}
+
+.kds-connector-card__chevron--open {
+  transform: rotate(180deg);
+}
+
+/* Expandable Delivery / Connection Debug Log Panel */
+.kds-delivery-panel {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--kds-border);
+  background-color: var(--kds-subtle-band);
+  min-width: 0;
+  max-width: 100%;
+  animation: kds-band-rise var(--kds-dur-base) var(--kds-ease-out) backwards;
+}
+
+.kds-delivery-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 18px 10px 22px;
+  border-bottom: 1px solid var(--kds-border-subtle);
+  min-width: 0;
+}
+
+.kds-delivery-panel__head .kds-btn,
+.kds-delivery-panel__head button {
+  min-width: var(--kds-control-height);
+  min-height: var(--kds-control-height);
+}
+
+.kds-delivery-panel__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--kds-ink-2);
+}
+
+.kds-delivery-panel__empty {
+  padding: 16px 22px;
+  font-size: 12px;
+  color: var(--kds-ink-3);
+  text-align: center;
+}
+
+.kds-delivery-panel__empty > .kds-banner,
+.kds-delivery-panel__empty > .kds-skeleton {
+  text-align: left;
+}
+
+.kds-delivery-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 280px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--kds-border-strong) transparent;
+}
+
+@supports not (scrollbar-width: thin) {
+  .kds-delivery-list::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .kds-delivery-list::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .kds-delivery-list::-webkit-scrollbar-thumb {
+    background-color: var(--kds-border-strong);
+    border-radius: var(--kds-radius-pill);
+  }
+}
+
+.kds-delivery-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 18px 10px 22px;
+  border-bottom: 1px solid var(--kds-border-subtle);
+  background-color: var(--kds-surface);
+  transition: background-color var(--kds-dur-fast) var(--kds-ease-out);
+  min-width: 0;
+}
+
+.kds-delivery-item:last-child {
+  border-bottom: 0;
+}
+
+.kds-delivery-item--success {
+  background-color: var(--kds-surface);
+}
+
+.kds-delivery-item--failed {
+  background-color: var(--kds-danger-soft);
+}
+
+.kds-delivery-item__lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.kds-delivery-item__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--kds-radius-pill);
+  margin-top: 5px;
+  flex-shrink: 0;
+  background-color: var(--kds-ink-muted);
+}
+
+.kds-delivery-item__dot--success {
+  background-color: var(--kds-safe);
+}
+
+.kds-delivery-item__dot--failed {
+  background-color: var(--kds-danger);
+}
+
+.kds-delivery-item__body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kds-delivery-item__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--kds-ink);
+}
+
+.kds-delivery-item__summary {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--kds-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.kds-delivery-item__error {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--kds-danger-ink);
+  overflow-wrap: anywhere;
+}
+
+.kds-delivery-item__metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--kds-ink-3);
+}
+
+/* Connector Form Dialog */
+.kds-connector-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.kds-connector-form__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  min-width: 0;
+}
+
+.kds-connector-form__hint-box {
+  padding: 10px 12px;
+  border-radius: var(--kds-radius-sm);
+  border: 1px solid var(--kds-border);
+  background-color: var(--kds-subtle-band);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--kds-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.kds-connector-form__secret-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--kds-ink-3);
+  overflow-wrap: anywhere;
+}
+
+.kds-connector-form .kds-field > .kds-switch {
+  align-self: flex-start;
+  justify-content: flex-start;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .kds-connector-card:hover {
+    border-color: var(--kds-control-border);
+    box-shadow: var(--kds-shadow-card-hover);
+  }
+
+  .kds-connector-card--error:hover {
+    border-color: var(--kds-danger);
+  }
+
+  .kds-delivery-item:hover {
+    background-color: var(--kds-row-hover);
+  }
+
+  .kds-delivery-item--failed:hover {
+    background-color: var(--kds-danger-soft-hover);
+  }
+}
+
+@media (max-width: 640px) {
+  .kds-connectors__summary {
+    padding: 10px 12px;
+    gap: 6px 12px;
+  }
+
+  .kds-connector-card__top {
+    padding: 14px 14px 12px 18px;
+  }
+
+  .kds-connector-card__actions {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 10px 14px 10px 18px;
+  }
+
+  .kds-connector-card__actions-group {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .kds-connector-card__actions-group > .kds-btn {
+    flex: 1 1 132px;
+    justify-content: center;
+  }
+
+  .kds-delivery-panel__head {
+    padding: 10px 14px 10px 18px;
+  }
+
+  .kds-delivery-item {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 10px 14px 10px 18px;
+  }
+
+  .kds-delivery-item__lead {
+    flex: 1 1 auto;
+  }
+
+  .kds-delivery-item__metrics {
+    justify-content: flex-start;
+    padding-left: 18px;
+  }
+
+  .kds-connector-form__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .kds-connector-card__actions-group > .kds-btn {
+    flex: 1 1 120px;
+  }
+}
+
+@media (max-height: 500px) {
+  .kds-delivery-list {
+    max-height: 200px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kds-connector-card,
+  .kds-connector-card::before,
+  .kds-connector-card__chevron,
+  .kds-delivery-item {
+    transition: none;
+  }
+
+  .kds-delivery-panel {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .kds-connectors__summary,
+  .kds-connectors__empty,
+  .kds-connector-card,
+  .kds-connector-card__icon,
+  .kds-connector-card__error,
+  .kds-delivery-panel,
+  .kds-connector-form__hint-box {
+    border: 1px solid CanvasText;
+  }
+
+  .kds-connector-card::before {
+    background-color: CanvasText;
+    opacity: 1;
+    forced-color-adjust: none;
+  }
+
+  .kds-connector-card--active::before,
+  .kds-connector-card--error::before {
+    background-color: Highlight;
+  }
+
+  .kds-connectors__summary-dot,
+  .kds-delivery-item__dot {
+    border: 1px solid CanvasText;
+    background-color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .kds-connectors__summary-dot--ok,
+  .kds-connectors__summary-dot--danger,
+  .kds-delivery-item__dot--success,
+  .kds-delivery-item__dot--failed {
+    background-color: Highlight;
+  }
+}
+
+/* Workflow Templates Dialog (.kds-workflow-dialog*) */
+.kds-workflow-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kds-space-4);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.kds-workflow-dialog__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--kds-radius-md);
+  border: 1px solid var(--kds-border);
+  background-color: var(--kds-surface-2);
+  min-width: 0;
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--kds-border-strong) transparent;
+}
+
+@supports not (scrollbar-width: thin) {
+  .kds-workflow-dialog__tabs::-webkit-scrollbar {
+    height: 5px;
+  }
+
+  .kds-workflow-dialog__tabs::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .kds-workflow-dialog__tabs::-webkit-scrollbar-thumb {
+    background-color: var(--kds-border-strong);
+    border-radius: var(--kds-radius-pill);
+  }
+}
+
+.kds-workflow-dialog__tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 56px;
+  min-height: var(--kds-control-height);
+  padding: 0 12px;
+  border-radius: var(--kds-radius-sm);
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--kds-ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--kds-dur-fast) var(--kds-ease-out),
+    border-color var(--kds-dur-fast) var(--kds-ease-out),
+    color var(--kds-dur-fast) var(--kds-ease-out),
+    box-shadow var(--kds-dur-fast) var(--kds-ease-out),
+    transform var(--kds-dur-base) var(--kds-ease-spring);
+}
+
+.kds-workflow-dialog__tab:active {
+  background-color: var(--kds-surface);
+  color: var(--kds-ink);
+  transform: scale(0.97);
+}
+
+.kds-workflow-dialog__tab:focus-visible {
+  outline: 1.5px solid var(--kds-focus-ring);
+  outline-offset: 0;
+  z-index: 1;
+}
+
+.kds-workflow-dialog__tab--active {
+  background-color: var(--kds-surface);
+  border-color: var(--kds-accent-border);
+  color: var(--kds-accent-text);
+  font-weight: 600;
+  box-shadow: var(--kds-shadow-control);
+}
+
+.kds-workflow-dialog__tab--active:active {
+  background-color: var(--kds-accent-soft);
+  color: var(--kds-accent-text);
+}
+
+.kds-workflow-dialog__tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: currentColor;
+}
+
+.kds-workflow-dialog__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kds-space-3);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.kds-workflow-dialog__note {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--kds-ink-3);
+  overflow-wrap: anywhere;
+}
+
+.kds-workflow-dialog__cmd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.kds-workflow-dialog__cmd {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--kds-radius-md);
+  border: 1px solid var(--kds-border);
+  background-color: var(--kds-subtle-band);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.kds-workflow-dialog__cmd-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--kds-ink-3);
+  overflow-wrap: anywhere;
+}
+
+.kds-workflow-dialog__cmd-row {
+  display: flex;
+  align-items: center;
+  gap: var(--kds-space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.kds-workflow-dialog__cmd-code {
+  flex: 1 1 auto;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  padding: 11px 12px;
+  border-radius: var(--kds-radius-sm);
+  border: 1px solid var(--kds-border-strong);
+  background-color: var(--kds-surface);
+  color: var(--kds-ink);
+  font-family: var(--kds-font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--kds-border-strong) transparent;
+  user-select: all;
+}
+
+@supports not (scrollbar-width: thin) {
+  .kds-workflow-dialog__cmd-code::-webkit-scrollbar {
+    height: 6px;
+  }
+
+  .kds-workflow-dialog__cmd-code::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .kds-workflow-dialog__cmd-code::-webkit-scrollbar-thumb {
+    background-color: var(--kds-border-strong);
+    border-radius: var(--kds-radius-pill);
+  }
+}
+
+.kds-workflow-dialog__cmd-copy {
+  flex-shrink: 0;
+  align-self: center;
+  min-width: var(--kds-control-height);
+  min-height: var(--kds-control-height);
+}
+
+.kds-workflow-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--kds-space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.kds-workflow-dialog__action-btn {
+  min-width: var(--kds-control-height);
+  min-height: var(--kds-control-height);
+}
+
+.kds-workflow-dialog__preview-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--kds-radius-md);
+  border: 1px solid var(--kds-border);
+  background-color: var(--kds-subtle-band);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.kds-workflow-dialog__preview {
+  margin: 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: 220px;
+  padding: 12px;
+  border-radius: var(--kds-radius-sm);
+  border: 1px solid var(--kds-border-strong);
+  background-color: var(--kds-surface);
+  color: var(--kds-ink);
+  font-family: var(--kds-font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: pre;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--kds-border-strong) transparent;
+}
+
+.kds-workflow-dialog__preview:focus-visible {
+  outline: 1.5px solid var(--kds-focus-ring);
+  outline-offset: 0;
+}
+
+@supports not (scrollbar-width: thin) {
+  .kds-workflow-dialog__preview::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .kds-workflow-dialog__preview::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .kds-workflow-dialog__preview::-webkit-scrollbar-thumb {
+    background-color: var(--kds-border-strong);
+    border-radius: var(--kds-radius-pill);
+  }
+}
+
+.kds-workflow-dialog__steps-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--kds-radius-md);
+  border: 1px solid var(--kds-border);
+  background-color: var(--kds-subtle-band);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.kds-workflow-dialog__steps-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--kds-ink);
+}
+
+.kds-workflow-dialog__steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kds-workflow-dialog__step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--kds-ink-2);
+  min-width: 0;
+}
+
+.kds-workflow-dialog__step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--kds-radius-pill);
+  background-color: var(--kds-accent-soft);
+  border: 1px solid var(--kds-accent-border);
+  color: var(--kds-accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.kds-workflow-dialog__step-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.kds-workflow-dialog__step-text strong {
+  color: var(--kds-ink);
+  font-weight: 600;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .kds-workflow-dialog__tab:hover:not(.kds-workflow-dialog__tab--active) {
+    background-color: var(--kds-surface);
+    border-color: var(--kds-border);
+    color: var(--kds-ink);
+  }
+}
+
+@media (max-width: 640px) {
+  .kds-workflow-dialog__tab {
+    padding: 0 10px;
+  }
+
+  .kds-workflow-dialog__actions .kds-btn {
+    flex: 1 1 140px;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 480px) {
+  .kds-workflow-dialog__cmd-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .kds-workflow-dialog__cmd-code {
+    width: 100%;
+    flex: none;
+  }
+
+  .kds-workflow-dialog__cmd-copy {
+    width: 100%;
+    align-self: stretch;
+  }
+}
+
+@media (max-height: 500px) {
+  .kds-workflow-dialog {
+    gap: var(--kds-space-3);
+  }
+
+  .kds-workflow-dialog__tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .kds-workflow-dialog__tab {
+    flex: 0 0 auto;
+  }
+
+  .kds-workflow-dialog__preview {
+    max-height: 150px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kds-workflow-dialog__tab {
+    transition: none;
+  }
+
+  .kds-workflow-dialog__tab:active {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .kds-workflow-dialog__tabs,
+  .kds-workflow-dialog__cmd,
+  .kds-workflow-dialog__cmd-code,
+  .kds-workflow-dialog__preview-box,
+  .kds-workflow-dialog__preview,
+  .kds-workflow-dialog__steps-card,
+  .kds-workflow-dialog__step-num {
+    border: 1px solid CanvasText;
+  }
+
+  .kds-workflow-dialog__tab {
+    border: 1px solid ButtonText;
+  }
+
+  .kds-workflow-dialog__tab--active {
+    border: 2px solid Highlight;
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}

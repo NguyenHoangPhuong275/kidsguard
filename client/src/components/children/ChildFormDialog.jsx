@@ -16,8 +16,8 @@ const SOURCE_OPTIONS = [
   },
   {
     value: 'agent',
-    label: 'Thiết bị trẻ (sắp ra mắt)',
-    meta: 'Đồng bộ từ máy Android của trẻ',
+    label: 'Thiết bị trẻ',
+    meta: 'Đồng bộ từ điện thoại, máy tính hoặc trình duyệt của trẻ',
   },
 ];
 

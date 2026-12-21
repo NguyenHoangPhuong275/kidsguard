@@ -5,6 +5,11 @@ client/dist/
 !.env.example
 .local-pgdata/
 .local-agent-token.json
+.local-*-token.json
+.local-windows-usage.json
+.local-desktop-usage.json
 codex/
 *.log
 coverage/
+.local-logs/
+dist/

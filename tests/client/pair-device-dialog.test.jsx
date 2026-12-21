@@ -59,7 +59,7 @@ describe('PairDeviceDialog component', () => {
       await Promise.resolve();
     });
 
-    const dialog = screen.getByRole('dialog', { name: 'Ghép nối thiết bị Android' });
+    const dialog = screen.getByRole('dialog', { name: 'Kết nối thiết bị đa nền tảng' });
     expect(dialog).toBeInTheDocument();
     expect(screen.getByText('ABCD-2345')).toHaveClass('kds-mono');
     expect(screen.getByText('00:03')).toBeInTheDocument();

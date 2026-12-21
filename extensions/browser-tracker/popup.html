@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KidsGuard Web Tracker</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="kg-popup">
+      <header class="kg-header">
+        <div class="kg-brand">
+          <img
+            src="icons/icon-48.png"
+            alt=""
+            width="32"
+            height="32"
+            class="kg-brand__icon"
+          />
+          <div class="kg-brand__text">
+            <h1 class="kg-brand__title">KidsGuard</h1>
+            <p class="kg-brand__sub">Theo dõi trình duyệt</p>
+          </div>
+        </div>
+        <span id="status-pill" class="kg-pill kg-pill--muted" aria-live="polite">
+          Đang tải...
+        </span>
+      </header>
+
+      <div id="global-banner" class="kg-banner" role="alert" hidden></div>
+
+      <!-- Unpaired / Revoked View -->
+      <section id="view-unpaired" class="kg-card" aria-labelledby="pair-heading" hidden>
+        <div class="kg-card__head">
+          <h2 id="pair-heading" class="kg-card__title">Ghép nối trình duyệt</h2>
+          <p class="kg-card__desc">
+            Nhập mã ghép nối 8 ký tự tạo từ mục Cài đặt hoặc hồ sơ trẻ trên KidsGuard.
+          </p>
+        </div>
+
+        <form id="pair-form" class="kg-form" novalidate>
+          <div class="kg-field">
+            <label for="input-api-base" class="kg-label">Địa chỉ máy chủ KidsGuard</label>
+            <input
+              id="input-api-base"
+              name="apiBase"
+              type="url"
+              class="kg-input kg-mono"
+              value="http://127.0.0.1:3000"
+              placeholder="http://127.0.0.1:3000"
+              inputmode="url"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+            />
+            <p id="error-api-base" class="kg-field-error" hidden></p>
+          </div>
+
+          <div class="kg-field">
+            <label for="input-device-name" class="kg-label">Tên thiết bị / trình duyệt</label>
+            <input
+              id="input-device-name"
+              name="deviceName"
+              type="text"
+              class="kg-input"
+              maxlength="100"
+              placeholder="Google Chrome trên Windows"
+              autocomplete="off"
+              required
+            />
+            <p id="error-device-name" class="kg-field-error" hidden></p>
+          </div>
+
+          <div class="kg-field">
+            <label for="input-pair-code" class="kg-label">Mã ghép nối (8 ký tự)</label>
+            <input
+              id="input-pair-code"
+              name="pairCode"
+              type="text"
+              class="kg-input kg-input--code kg-mono"
+              maxlength="24"
+              placeholder="XXXX-XXXX"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              required
+            />
+            <p id="error-pair-code" class="kg-field-error" hidden></p>
+          </div>
+
+          <button id="btn-pair" type="submit" class="kg-btn kg-btn--primary">
+            Ghép nối trình duyệt
+          </button>
+        </form>
+      </section>
+
+      <!-- Paired View -->
+      <section id="view-paired" class="kg-stack" hidden>
+        <div class="kg-card kg-device-card">
+          <div class="kg-device-card__top">
+            <div class="kg-device-card__meta">
+              <h2 id="paired-device-name" class="kg-card__title">Trình duyệt</h2>
+              <p id="paired-device-os" class="kg-device-card__os"></p>
+            </div>
+            <div class="kg-kpi">
+              <span class="kg-kpi__label">Hôm nay</span>
+              <span id="today-total" class="kg-kpi__value kg-num">0 giây</span>
+            </div>
+          </div>
+
+          <div class="kg-live-row">
+            <span id="live-dot" class="kg-dot kg-dot--muted" aria-hidden="true"></span>
+            <span id="live-label" class="kg-live-row__text">Đang tạm dừng theo dõi</span>
+          </div>
+
+          <div class="kg-sync-row">
+            <span class="kg-sync-row__label">Đồng bộ gần nhất</span>
+            <span id="last-sync-text" class="kg-sync-row__value kg-num">Chưa đồng bộ</span>
+          </div>
+        </div>
+
+        <div class="kg-card">
+          <div class="kg-card__row">
+            <h2 class="kg-card__title">Website truy cập hôm nay</h2>
+            <span id="today-date-chip" class="kg-chip kg-num"></span>
+          </div>
+
+          <ul id="top-sites-list" class="kg-sites" aria-label="Danh sách website truy cập hôm nay"></ul>
+          <p id="top-sites-empty" class="kg-empty" hidden>
+            Chưa ghi nhận lượt truy cập website nào hôm nay. Các trang nội bộ trình duyệt và KidsGuard được tự động bỏ qua.
+          </p>
+        </div>
+
+        <div id="unpair-confirm" class="kg-confirm" role="region" aria-label="Xác nhận ngắt kết nối" hidden>
+          <p class="kg-confirm__text">
+            Ngắt kết nối sẽ dừng gửi dữ liệu về KidsGuard cho tới khi bạn ghép nối lại.
+          </p>
+          <div class="kg-confirm__actions">
+            <button id="btn-unpair-cancel" type="button" class="kg-btn kg-btn--ghost">
+              Hủy
+            </button>
+            <button id="btn-unpair-confirm" type="button" class="kg-btn kg-btn--danger">
+              Xác nhận ngắt
+            </button>
+          </div>
+        </div>
+
+        <div class="kg-actions">
+          <button id="btn-sync" type="button" class="kg-btn kg-btn--primary">
+            Đồng bộ ngay
+          </button>
+          <button id="btn-unpair" type="button" class="kg-btn kg-btn--outline-danger">
+            Ngắt kết nối
+          </button>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

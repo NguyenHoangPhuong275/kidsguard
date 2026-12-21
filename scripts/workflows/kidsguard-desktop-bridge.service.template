@@ -1,0 +1,18 @@
+[Unit]
+Description=KidsGuard Desktop Bridge (Linux App Usage Sync)
+After=graphical-session.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__SERVER_DIR__
+ExecStart="__NODE_BIN__" "__BRIDGE_SCRIPT__" --platform linux --watch __INTERVAL_SECONDS__ --sample __SAMPLE_SECONDS__ --api "__API_URL__" --token-file "__TOKEN_FILE__"
+Restart=on-failure
+RestartSec=15
+StandardOutput=append:__LOG_OUT__
+StandardError=append:__LOG_ERR__
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

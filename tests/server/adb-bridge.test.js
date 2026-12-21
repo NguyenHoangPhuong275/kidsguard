@@ -10,6 +10,7 @@ import {
   DEFAULT_DAYS,
   DEFAULT_TOKEN_FILE,
   buildUsagePayload,
+  connectWirelessAdb,
   formatDeviceName,
   formatOsVersion,
   isSystemPackage,
@@ -21,10 +22,19 @@ import {
   parseDurationToSeconds,
   resolveFriendlyAppName,
   runAdbCommand,
+  runDiagnose,
   runSyncOnce,
   saveTokenFile,
   selectAdbDevice,
+  validateAdbConnectTarget,
 } from '../../server/src/scripts/adb-bridge.js';
+import {
+  MAX_PAYLOAD_BYTES,
+  checkAgentToken,
+  chunkSnapshots,
+  pushUsageBatches,
+  resolveCliArgv,
+} from '../../server/src/scripts/lib/bridge-client.js';
 
 describe('adb-bridge parseAdbDevices & selectAdbDevice', () => {
   it('parses adb devices -l output with daemon notices, USB, emulator, and Wi-Fi devices', () => {
@@ -416,10 +426,12 @@ describe('adb-bridge parseCliArgs', () => {
       pairCode: null,
       apiUrl: DEFAULT_API_URL,
       serial: null,
+      connect: null,
       tokenFile: DEFAULT_TOKEN_FILE,
       days: DEFAULT_DAYS,
       watchSeconds: null,
       dryRun: false,
+      diagnose: false,
       includeSystem: false,
       help: false,
     });
@@ -724,8 +736,390 @@ describe('adb-bridge buildUsagePayload, metadata formatting & sync orchestration
       const tokenFile2 = path.join(tmpDir, 'nested', 'token2.json');
       saveTokenFile(tokenFile2, saved);
       assert.equal(loadTokenFile(tokenFile2).agentToken, 'secret-token-xyz');
+      // Verify atomic write left zero stray .tmp files
+      const nestedEntries = fs.readdirSync(path.dirname(tokenFile2));
+      assert.deepEqual(nestedEntries, ['token2.json']);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('adb-bridge Android 10-16 edge cases, wireless --connect, --diagnose & bridge-client resilience', () => {
+  const fixedNow = new Date('2026-12-20T08:00:00.000Z'); // 2026-12-20 15:00 in Asia/Ho_Chi_Minh
+
+  it('parses Android 10-16 quoted package=, comma fields, multi-line records, localized dates, timezone boundaries & lastTimeUsed fallback', () => {
+    // 2026-12-19 23:59:55+07:00 -> 2026-12-20 23:59:55+07:00 (clock-skew midnight bucket for Dec 20)
+    const skewBeginMs = Date.parse('2026-12-19T16:59:55.000Z');
+    const skewEndMs = skewBeginMs + 86_400_000;
+
+    const edgeDump = [
+      'user=0',
+      '  Interval DAILY',
+      // Quoted package + comma separated + zero totalTimeUsed falling back to non-zero totalTimeInForeground
+      '  timeRange="2026-12-19 23:59:55 - 2026-12-20 14:30:00"',
+      '    packages',
+      '      package="com.google.android.youtube", totalTimeUsed="00:00", totalTimeInForeground="00:25:00", appLaunchCount=4',
+      // Multi-line package entry
+      '      package="com.duolingo"',
+      '        totalTimeUsed="15:00"',
+      '        lastTimeUsed="2026-12-20 13:10:00"',
+      '        appLaunchCount=3',
+      // Vietnamese ICU localized date
+      '  timeRange="19 thg 12, 2026 00:00:00 - 19 thg 12, 2026 23:59:59"',
+      '    packages',
+      '      package=com.zing.zalo totalTime="10:00" appLaunchCount=2',
+      // European dotted date DD.MM.YYYY
+      '  timeRange="18.12.2026 00:00:00 - 18.12.2026 23:59:59"',
+      '    packages',
+      '      package=com.roblox.client totalTime="30:00" count=5',
+      // CJK localized date
+      '  timeRange="2026年12月17日 00:00:00 - 2026年12月17日 23:59:59"',
+      '    packages',
+      '      package=com.discord totalTime="12:00" appLaunchCount=1',
+      // ISO with space + UTC offset crossing into next day in Asia/Ho_Chi_Minh (17:30Z == 00:30+07 on Dec 20)
+      '  beginTime="2026-12-19 17:30:00+00:00"',
+      '    packages',
+      '      package=org.telegram.messenger totalTime="08:00" appLaunchCount=2',
+      // Epoch-ms clock-skew midnight boundary -> midpoint is Dec 20
+      `  type=DAILY beginTime=${skewBeginMs} endTime=${skewEndMs}`,
+      '    packages',
+      '      package=com.spotify.music totalTimeInForeground=600000 appLaunchCount=1',
+      // Flat daily section without timeRange/beginTime header -> uses lastTimeUsed fallback
+      '  Daily stats:',
+      '    packages',
+      '      package=com.netflix.mediaclient totalTimeUsed="18:00" lastTimeUsed="14:20:00 16/12/2026" appLaunchCount=2',
+      '      package=com.whatsapp totalTimeUsed="05:00" lastTimeUsed="1970-01-01 07:00:00" appLaunchCount=1',
+    ].join('\n');
+
+    const snapshots = parseDumpsysUsageStats(edgeDump, {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      days: 7,
+      now: fixedNow,
+    });
+
+    assert.deepEqual(snapshots, [
+      {
+        date: '2026-12-16',
+        package_name: 'com.netflix.mediaclient',
+        app_name: 'Netflix',
+        foreground_seconds: 1080,
+        launch_count: 2,
+      },
+      {
+        date: '2026-12-17',
+        package_name: 'com.discord',
+        app_name: 'Discord',
+        foreground_seconds: 720,
+        launch_count: 1,
+      },
+      {
+        date: '2026-12-18',
+        package_name: 'com.roblox.client',
+        app_name: 'Roblox',
+        foreground_seconds: 1800,
+        launch_count: 5,
+      },
+      {
+        date: '2026-12-19',
+        package_name: 'com.zing.zalo',
+        app_name: 'Zalo',
+        foreground_seconds: 600,
+        launch_count: 2,
+      },
+      {
+        date: '2026-12-20',
+        package_name: 'com.google.android.youtube',
+        app_name: 'YouTube',
+        foreground_seconds: 1500,
+        launch_count: 4,
+      },
+      {
+        date: '2026-12-20',
+        package_name: 'com.duolingo',
+        app_name: 'Duolingo',
+        foreground_seconds: 900,
+        launch_count: 3,
+      },
+      {
+        date: '2026-12-20',
+        package_name: 'com.spotify.music',
+        app_name: 'Spotify',
+        foreground_seconds: 600,
+        launch_count: 1,
+      },
+      {
+        date: '2026-12-20',
+        package_name: 'org.telegram.messenger',
+        app_name: 'Telegram',
+        foreground_seconds: 480,
+        launch_count: 2,
+      },
+    ]);
+
+    // Disambiguate ambiguous slash date range DD/MM/YYYY vs MM/DD/YYYY via consecutive day delta
+    const slashRangeDump = [
+      'In-memory daily stats',
+      'timeRange="05/12/2026 00:00:00 - 06/12/2026 00:00:00"',
+      '  packages',
+      '    package=com.duolingo totalTimeUsed="10:00" appLaunchCount=1',
+    ].join('\n');
+    const dec5Now = new Date('2026-12-06T08:00:00.000Z');
+    const disambiguated = parseDumpsysUsageStats(slashRangeDump, {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      days: 7,
+      now: dec5Now,
+    });
+    assert.equal(disambiguated.length, 1);
+    assert.equal(disambiguated[0].date, '2026-12-05');
+  });
+
+  it('strictly validates --connect host:port and connects via execFile argument array (zero shell injection)', async () => {
+    assert.equal(validateAdbConnectTarget('192.168.1.42:5555'), '192.168.1.42:5555');
+    assert.equal(validateAdbConnectTarget('android-tablet.local:37421'), 'android-tablet.local:37421');
+    assert.equal(validateAdbConnectTarget('[::1]:5555'), '[::1]:5555');
+    assert.equal(validateAdbConnectTarget('[fe80::1]:5555'), '[fe80::1]:5555');
+
+    // Reject shell injection, option injection, invalid ports/hosts, NUL bytes
+    for (const bad of [
+      '192.168.1.42:5555; whoami',
+      '$(id):5555',
+      '`id`:5555',
+      '-e:5555',
+      '--help:5555',
+      '192.168.1.42',
+      '192.168.1.42:0',
+      '192.168.1.42:65536',
+      '192.168.1.42:05555',
+      '192.168.1.42:5555\0',
+      'bad host:5555',
+      'http://192.168.1.42:5555',
+    ]) {
+      assert.throws(() => validateAdbConnectTarget(bad), /--connect/);
+    }
+
+    const receivedCalls = [];
+    const okExec = (cmd, args, _opts, cb) => {
+      receivedCalls.push([cmd, args]);
+      cb(null, 'connected to 192.168.1.42:5555\n', '');
+    };
+    const res = await connectWirelessAdb('192.168.1.42:5555', { execFileImpl: okExec });
+    assert.equal(res.target, '192.168.1.42:5555');
+    assert.deepEqual(receivedCalls, [['adb', ['connect', '192.168.1.42:5555']]]);
+
+    await assert.rejects(
+      () =>
+        connectWirelessAdb('192.168.1.42:5555', {
+          execFileImpl: (_cmd, _args, _opts, cb) =>
+            cb(null, 'unable to connect to 192.168.1.42:5555: Connection refused\n', ''),
+        }),
+      /Không thể kết nối ADB không dây/
+    );
+
+    const parsedCli = parseCliArgs(['--connect', '192.168.1.42:5555', '--diagnose']);
+    assert.equal(parsedCli.connect, '192.168.1.42:5555');
+    assert.equal(parsedCli.diagnose, true);
+  });
+
+  it('runDiagnose checks adb binary, connected device states, /api/health, and token validity (incl. 403 CHILD_PAUSED)', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kidsguard-adb-diag-'));
+    const tokenFile = path.join(tmpDir, 'token.json');
+    try {
+      saveTokenFile(tokenFile, {
+        apiUrl: 'http://127.0.0.1:3000',
+        deviceId: '42',
+        childId: '7',
+        deviceName: 'Pixel 8',
+        agentToken: 'tok-live-123',
+      });
+
+      const mockExec = (_cmd, adbArgs, _opts, cb) => {
+        const joined = adbArgs.join(' ');
+        if (joined === 'version') {
+          cb(null, 'Android Debug Bridge version 1.0.41\nVersion 35.0.2\n', '');
+        } else if (joined === 'devices -l') {
+          cb(
+            null,
+            'List of devices attached\nUSB1 device model:Pixel_8\nWIFI2 unauthorized\n',
+            ''
+          );
+        } else {
+          cb(new Error(`Unexpected adb args: ${joined}`));
+        }
+      };
+
+      const logs = [];
+      const diagOk = await runDiagnose(parseCliArgs(['--diagnose', '--token-file', tokenFile]), {
+        execFileImpl: mockExec,
+        fetchImpl: async (url) => {
+          if (url.endsWith('/api/health')) {
+            return { ok: true, status: 200, async json() { return { status: 'ok', db: 'ok' }; } };
+          }
+          if (url.endsWith('/api/usage')) {
+            return {
+              ok: false,
+              status: 400,
+              async json() { return { error: { code: 'VALIDATION_ERROR' } }; },
+            };
+          }
+          throw new Error(`Unexpected URL ${url}`);
+        },
+        log: (l) => logs.push(l),
+      });
+
+      assert.equal(diagOk.ready, true);
+      assert.equal(diagOk.adb.available, true);
+      assert.equal(diagOk.devices.onlineCount, 1);
+      assert.equal(diagOk.devices.list.length, 2);
+      assert.equal(diagOk.server.ok, true);
+      assert.equal(diagOk.token.valid, true);
+      // Verify token secret was NEVER logged
+      assert.equal(logs.some((line) => line.includes('tok-live-123')), false);
+
+      // Verify 403 CHILD_PAUSED preserves token validity
+      const pausedProbe = await checkAgentToken({
+        apiBase: 'http://127.0.0.1:3000',
+        agentToken: 'tok-live-123',
+        fetchImpl: async () => ({
+          ok: false,
+          status: 403,
+          async json() {
+            return { error: { code: 'CHILD_PAUSED', message: 'Paused' } };
+          },
+        }),
+      });
+      assert.equal(pausedProbe.valid, true);
+      assert.equal(pausedProbe.paused, true);
+      assert.equal(pausedProbe.code, 'CHILD_PAUSED');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('pushUsageBatches chunks >500 items and <=48 KiB UTF-8 JSON, retries transient 5xx/network with exponential backoff, and stops on 401/403', async () => {
+    const manySnapshots = Array.from({ length: 620 }, (_, i) => ({
+      date: i < 310 ? '2026-12-19' : '2026-12-20',
+      package_name: `com.kidsguard.long.educational.package.name.number_${String(i).padStart(4, '0')}`,
+      app_name: `Ứng dụng học tập tiếng Việt mở rộng số ${i}`,
+      foreground_seconds: 120 + i,
+      launch_count: 1 + (i % 5),
+    }));
+
+    const sentPayloads = [];
+    const sleepDelays = [];
+    let firstBatchAttempts = 0;
+
+    const totals = await pushUsageBatches({
+      apiBase: 'http://127.0.0.1:3000',
+      agentToken: 'secret-batch-tok',
+      snapshots: manySnapshots,
+      batteryLevel: 76,
+      isCharging: false,
+      osVersion: 'Android 15',
+      agentVersion: AGENT_VERSION,
+      now: fixedNow,
+      baseDelayMs: 250,
+      sleepImpl: async (ms) => {
+        sleepDelays.push(ms);
+      },
+      fetchImpl: async (_url, init) => {
+        const bytes = Buffer.byteLength(init.body, 'utf8');
+        assert.ok(bytes <= MAX_PAYLOAD_BYTES, `Batch payload ${bytes} exceeded ${MAX_PAYLOAD_BYTES}`);
+        const parsed = JSON.parse(init.body);
+        assert.ok(parsed.snapshots.length <= 500);
+
+        if (sentPayloads.length === 0) {
+          firstBatchAttempts += 1;
+          if (firstBatchAttempts === 1) {
+            throw new Error('ECONNRESET');
+          }
+          if (firstBatchAttempts === 2) {
+            return {
+              ok: false,
+              status: 503,
+              statusText: 'Service Unavailable',
+              async json() {
+                return { error: { code: 'TEMPORARY_UNAVAILABLE', message: 'Retry me' } };
+              },
+            };
+          }
+        }
+
+        sentPayloads.push(parsed);
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              accepted: parsed.snapshots.length,
+              ignored_stale: 0,
+              alerts_created: 0,
+              source_switched: false,
+              device_id: '42',
+              child_id: '7',
+            };
+          },
+        };
+      },
+    });
+
+    assert.equal(firstBatchAttempts, 3);
+    assert.deepEqual(sleepDelays, [250, 500]); // exponential backoff: 250ms -> 500ms
+    assert.ok(totals.batches_sent >= 3, `Expected >= 3 byte-aware batches, got ${totals.batches_sent}`);
+    assert.equal(totals.snapshots_sent, 620);
+    assert.equal(totals.accepted, 620);
+
+    // Non-retryable 403 CHILD_PAUSED fails immediately in 1 attempt with actionable message
+    let pausedCalls = 0;
+    await assert.rejects(
+      () =>
+        pushUsageBatches({
+          apiBase: 'http://127.0.0.1:3000',
+          agentToken: 'secret-batch-tok',
+          snapshots: manySnapshots.slice(0, 1),
+          sleepImpl: async () => {},
+          fetchImpl: async () => {
+            pausedCalls += 1;
+            return {
+              ok: false,
+              status: 403,
+              statusText: 'Forbidden',
+              async json() {
+                return { error: { code: 'CHILD_PAUSED', message: 'Paused' } };
+              },
+            };
+          },
+        }),
+      (err) => {
+        assert.equal(err.statusCode, 403);
+        assert.equal(err.apiCode, 'CHILD_PAUSED');
+        assert.match(err.message, /tạm dừng/);
+        assert.equal(err.message.includes('secret-batch-tok'), false);
+        return true;
+      }
+    );
+    assert.equal(pausedCalls, 1);
+
+    // chunkSnapshots byte cap unit check
+    const tinyChunks = chunkSnapshots(manySnapshots.slice(0, 30), {
+      maxItems: 500,
+      maxBytes: 2048,
+      envelopeBytes: 256,
+    });
+    assert.ok(tinyChunks.length > 1);
+    assert.equal(tinyChunks.reduce((n, c) => n + c.length, 0), 30);
+
+    // PowerShell 5.1 npm_config_* flag recovery helper
+    const recovered = resolveCliArgv(['ABCD-EFGH'], {
+      booleanFlags: ['dry-run', 'diagnose'],
+      valueFlags: ['pair-code', 'days'],
+      env: {
+        npm_lifecycle_event: 'adb:sync',
+        npm_config_dry_run: 'true',
+        npm_config_pair_code: 'true',
+        npm_config_days: '7',
+      },
+    });
+    assert.deepEqual(recovered, ['--dry-run', '--days', '7', '--pair-code', 'ABCD-EFGH']);
   });
 });

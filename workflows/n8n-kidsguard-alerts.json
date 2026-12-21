@@ -1,0 +1,482 @@
+{
+  "name": "KidsGuard — Nhận & Điều phối Cảnh báo Phụ huynh",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kidsguard-alerts",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "kg-node-webhook",
+      "name": "Nhận Webhook KidsGuard",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        360
+      ],
+      "webhookId": "kidsguard-alerts-webhook"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const crypto = require('node:crypto');\n\nconst MAX_REPLAY_WINDOW_SECONDS = 300;\nconst SUPPORTED_EVENTS = new Set(['connector.test', 'alert.created']);\nconst VALID_SEVERITIES = new Set(['critical', 'warning', 'info']);\nconst SEVERITY_LABELS = {\n  critical: 'KHẨN CẤP',\n  warning: 'CẢNH BÁO',\n  info: 'THÔNG BÁO',\n};\nconst ALERT_TYPE_LABELS = {\n  daily_limit_exceeded: 'Vượt giới hạn thời gian ngày',\n  app_limit_exceeded: 'Vượt giới hạn ứng dụng',\n  blocked_app_used: 'Mở ứng dụng cần cảnh báo',\n  device_offline: 'Thiết bị ngừng đồng bộ',\n};\nconst SIGNATURE_RE = /^sha256=([0-9a-f]{64})$/i;\nconst TIMESTAMP_RE = /^[0-9]{10,12}$/;\n\nfunction escapeHtml(text) {\n  return String(text ?? '')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;');\n}\n\nconst secret =\n  (typeof $env !== 'undefined' && $env && $env.KIDSGUARD_WEBHOOK_SECRET) ||\n  process.env.KIDSGUARD_WEBHOOK_SECRET ||\n  '';\n\nif (!secret || typeof secret !== 'string') {\n  throw new Error('Thiếu biến môi trường KIDSGUARD_WEBHOOK_SECRET để xác thực chữ ký KidsGuard.');\n}\n\nconst nowMs = Date.now();\nconst nowSeconds = Math.floor(nowMs / 1000);\nconst items = $input.all();\nconst verifiedItems = [];\n\nfor (const item of items) {\n  const rawHeaders =\n    item && item.json && item.json.headers && typeof item.json.headers === 'object'\n      ? item.json.headers\n      : {};\n  const headers = {};\n  for (const [key, value] of Object.entries(rawHeaders)) {\n    headers[String(key).toLowerCase()] = Array.isArray(value)\n      ? String(value[0] ?? '')\n      : String(value ?? '');\n  }\n\n  const timestampHeader = (headers['x-kidsguard-timestamp'] || '').trim();\n  if (!TIMESTAMP_RE.test(timestampHeader)) {\n    throw new Error('Thiếu hoặc sai định dạng header X-KidsGuard-Timestamp.');\n  }\n\n  const timestampSec = Number.parseInt(timestampHeader, 10);\n  if (!Number.isFinite(timestampSec) || Math.abs(nowSeconds - timestampSec) > MAX_REPLAY_WINDOW_SECONDS) {\n    throw new Error(\n      `Timestamp X-KidsGuard-Timestamp vượt ngưỡng chống phát lại (${MAX_REPLAY_WINDOW_SECONDS} giây).`\n    );\n  }\n\n  const signatureHeader = (headers['x-kidsguard-signature'] || '').trim();\n  if (!SIGNATURE_RE.test(signatureHeader)) {\n    throw new Error('Thiếu hoặc sai định dạng header X-KidsGuard-Signature (yêu cầu sha256=<64 hex>).');\n  }\n\n  let rawBody = null;\n  if (typeof item?.json?.rawBody === 'string') {\n    rawBody = item.json.rawBody;\n  } else if (Buffer.isBuffer(item?.json?.rawBody)) {\n    rawBody = item.json.rawBody.toString('utf8');\n  } else if (item?.binary?.data?.data && typeof item.binary.data.data === 'string') {\n    rawBody = Buffer.from(item.binary.data.data, 'base64').toString('utf8');\n  } else if (typeof item?.json?.body === 'string') {\n    rawBody = item.json.body;\n  } else if (item?.json?.body && typeof item.json.body === 'object') {\n    rawBody = JSON.stringify(item.json.body);\n  }\n\n  if (typeof rawBody !== 'string' || rawBody.length === 0) {\n    throw new Error('Không đọc được rawBody để xác thực chữ ký HMAC-SHA256.');\n  }\n\n  const expectedHex = crypto\n    .createHmac('sha256', String(secret))\n    .update(`${timestampHeader}.${rawBody}`, 'utf8')\n    .digest('hex');\n  const expectedSig = Buffer.from(`sha256=${expectedHex}`, 'utf8');\n  const providedSig = Buffer.from(signatureHeader.toLowerCase(), 'utf8');\n\n  if (\n    expectedSig.length !== providedSig.length ||\n    !crypto.timingSafeEqual(expectedSig, providedSig)\n  ) {\n    throw new Error('Chữ ký X-KidsGuard-Signature không khớp — gói tin có thể đã bị sửa đổi.');\n  }\n\n  let payload;\n  try {\n    payload = JSON.parse(rawBody);\n  } catch {\n    throw new Error('Nội dung JSON trong webhook KidsGuard không hợp lệ.');\n  }\n\n  if (!payload || typeof payload !== 'object' || payload.source !== 'kidsguard') {\n    throw new Error('Nguồn gói tin không hợp lệ (source phải là \"kidsguard\").');\n  }\n\n  const eventName = typeof payload.event === 'string' ? payload.event : '';\n  if (!SUPPORTED_EVENTS.has(eventName)) {\n    throw new Error(`Sự kiện KidsGuard không được hỗ trợ: \"${eventName}\".`);\n  }\n\n  const headerEvent = (headers['x-kidsguard-event'] || '').trim();\n  if (headerEvent && headerEvent !== eventName) {\n    throw new Error('Header X-KidsGuard-Event không khớp với trường event trong body.');\n  }\n\n  if (eventName === 'connector.test') {\n    verifiedItems.push({\n      json: {\n        verified: true,\n        routeKey: 'connector.test',\n        event: 'connector.test',\n        timestamp: payload.timestamp || new Date(nowMs).toISOString(),\n        source: payload.source,\n        text: payload.text || '',\n        connector: payload.connector || { name: 'Webhook', type: 'webhook' },\n        alert: null,\n        severity: 'info',\n        alertType: null,\n        alertTypeLabel: null,\n        childName: null,\n        telegramHtml: `<b>KidsGuard</b>: ${escapeHtml(payload.text || 'Kiểm tra kết nối thành công.')}`,\n        verifiedAt: new Date(nowMs).toISOString(),\n      },\n    });\n    continue;\n  }\n\n  if (!payload.alert || typeof payload.alert !== 'object') {\n    throw new Error('Gói tin alert.created thiếu đối tượng alert.');\n  }\n\n  const severity = VALID_SEVERITIES.has(payload.alert.severity) ? payload.alert.severity : 'info';\n  const alertType = payload.alert.type || 'alert';\n  const alertTypeLabel = ALERT_TYPE_LABELS[alertType] || 'Cảnh báo hoạt động';\n  const severityLabel = SEVERITY_LABELS[severity] || 'THÔNG BÁO';\n  const childName = payload.alert.child_name || null;\n  const createdAt = payload.alert.created_at || payload.timestamp || new Date(nowMs).toISOString();\n  const htmlLines = [\n    `<b>[${escapeHtml(severityLabel)}] KidsGuard — ${escapeHtml(alertTypeLabel)}</b>`,\n    escapeHtml(payload.alert.message || payload.text || 'Có cảnh báo mới từ KidsGuard.'),\n  ];\n  if (childName) {\n    htmlLines.push(`Hồ sơ: <b>${escapeHtml(childName)}</b>`);\n  }\n  htmlLines.push(`Thời điểm: ${escapeHtml(createdAt)}`);\n\n  verifiedItems.push({\n    json: {\n      verified: true,\n      routeKey: severity,\n      event: 'alert.created',\n      timestamp: payload.timestamp || new Date(nowMs).toISOString(),\n      source: payload.source,\n      text: payload.text || '',\n      connector: null,\n      alert: payload.alert,\n      severity,\n      alertType,\n      alertTypeLabel,\n      childName,\n      telegramHtml: htmlLines.join('\\n'),\n      verifiedAt: new Date(nowMs).toISOString(),\n    },\n  });\n}\n\nreturn verifiedItems;\n"
+      },
+      "id": "kg-node-verify-hmac",
+      "name": "Xác thực chữ ký HMAC-SHA256",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "kg-cond-crit-event",
+                    "leftValue": "={{ $json.event }}",
+                    "rightValue": "alert.created",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "id": "kg-cond-crit-severity",
+                    "leftValue": "={{ $json.alert.severity }}",
+                    "rightValue": "critical",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "critical"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "kg-cond-warn-event",
+                    "leftValue": "={{ $json.event }}",
+                    "rightValue": "alert.created",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "id": "kg-cond-warn-severity",
+                    "leftValue": "={{ $json.alert.severity }}",
+                    "rightValue": "warning",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "warning"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "kg-cond-info-event",
+                    "leftValue": "={{ $json.event }}",
+                    "rightValue": "alert.created",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "id": "kg-cond-info-severity",
+                    "leftValue": "={{ $json.alert.severity }}",
+                    "rightValue": "info",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "info"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "kg-cond-test-event",
+                    "leftValue": "={{ $json.event }}",
+                    "rightValue": "connector.test",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "connector.test"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "kg-node-switch",
+      "name": "Phân tuyến theo sự kiện & mức độ",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        740,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_PARENT_CHAT_ID }}",
+        "text": "={{ $json.telegramHtml }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "kg-node-telegram-critical",
+      "name": "Gửi Telegram Khẩn cấp",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1020,
+        140
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_TELEGRAM_CREDENTIAL_ID",
+          "name": "KidsGuard Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.KIDSGUARD_SMTP_FROM || 'alerts@kidsguard.local' }}",
+        "toEmail": "={{ $env.PARENT_ESCALATION_EMAIL }}",
+        "subject": "={{ `[KidsGuard KHẨN CẤP] ${$('Xác thực chữ ký HMAC-SHA256').item.json.alert.child_name || 'Hồ sơ trẻ'} — ${$('Xác thực chữ ký HMAC-SHA256').item.json.alertTypeLabel || $('Xác thực chữ ký HMAC-SHA256').item.json.alert.type}` }}",
+        "emailFormat": "text",
+        "text": "={{ `Cảnh báo khẩn cấp từ KidsGuard\\n\\nNội dung: ${$('Xác thực chữ ký HMAC-SHA256').item.json.alert.message}\\nHồ sơ trẻ: ${$('Xác thực chữ ký HMAC-SHA256').item.json.alert.child_name || 'Không rõ'} (ID: ${$('Xác thực chữ ký HMAC-SHA256').item.json.alert.child_id || 'N/A'})\\nLoại cảnh báo: ${$('Xác thực chữ ký HMAC-SHA256').item.json.alertTypeLabel || $('Xác thực chữ ký HMAC-SHA256').item.json.alert.type}\\nMức độ: ${$('Xác thực chữ ký HMAC-SHA256').item.json.alert.severity}\\nThời điểm: ${$('Xác thực chữ ký HMAC-SHA256').item.json.alert.created_at}\\nDữ liệu chi tiết: ${JSON.stringify($('Xác thực chữ ký HMAC-SHA256').item.json.alert.metadata || {})}` }}",
+        "options": {}
+      },
+      "id": "kg-node-email-escalation",
+      "name": "Leo thang cảnh báo qua Email (SMTP)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1280,
+        140
+      ],
+      "continueOnFail": true,
+      "credentials": {
+        "smtp": {
+          "id": "REPLACE_WITH_SMTP_CREDENTIAL_ID",
+          "name": "KidsGuard SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_PARENT_CHAT_ID }}",
+        "text": "={{ $json.telegramHtml }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "kg-node-telegram-warning",
+      "name": "Gửi Telegram Cảnh báo",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1020,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_TELEGRAM_CREDENTIAL_ID",
+          "name": "KidsGuard Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "kg-info-log-event",
+              "name": "handled_event",
+              "value": "={{ $json.event }}",
+              "type": "string"
+            },
+            {
+              "id": "kg-info-log-route",
+              "name": "handled_route",
+              "value": "info",
+              "type": "string"
+            },
+            {
+              "id": "kg-info-log-summary",
+              "name": "log_summary",
+              "value": "={{ $json.text || $json.alert?.message || 'Thông báo KidsGuard' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "kg-node-log-info",
+      "name": "Ghi nhật ký Thông báo (Info)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1020,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "kg-test-log-event",
+              "name": "handled_event",
+              "value": "connector.test",
+              "type": "string"
+            },
+            {
+              "id": "kg-test-log-route",
+              "name": "handled_route",
+              "value": "connector.test",
+              "type": "string"
+            },
+            {
+              "id": "kg-test-log-name",
+              "name": "connector_name",
+              "value": "={{ $json.connector?.name || 'Webhook' }}",
+              "type": "string"
+            },
+            {
+              "id": "kg-test-log-summary",
+              "name": "log_summary",
+              "value": "={{ $json.text }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "kg-node-handle-test",
+      "name": "Ghi nhận Kiểm tra kết nối",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1020,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, verified: true, event: $('Xác thực chữ ký HMAC-SHA256').item.json.event || 'processed', route: $('Xác thực chữ ký HMAC-SHA256').item.json.routeKey || 'handled', received_at: $now.toISO() }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "kg-node-respond-ok",
+      "name": "Phản hồi Webhook 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1560,
+        360
+      ]
+    }
+  ],
+  "connections": {
+    "Nhận Webhook KidsGuard": {
+      "main": [
+        [
+          {
+            "node": "Xác thực chữ ký HMAC-SHA256",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Xác thực chữ ký HMAC-SHA256": {
+      "main": [
+        [
+          {
+            "node": "Phân tuyến theo sự kiện & mức độ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Phân tuyến theo sự kiện & mức độ": {
+      "main": [
+        [
+          {
+            "node": "Gửi Telegram Khẩn cấp",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gửi Telegram Cảnh báo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ghi nhật ký Thông báo (Info)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ghi nhận Kiểm tra kết nối",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Phản hồi Webhook 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gửi Telegram Khẩn cấp": {
+      "main": [
+        [
+          {
+            "node": "Leo thang cảnh báo qua Email (SMTP)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leo thang cảnh báo qua Email (SMTP)": {
+      "main": [
+        [
+          {
+            "node": "Phản hồi Webhook 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gửi Telegram Cảnh báo": {
+      "main": [
+        [
+          {
+            "node": "Phản hồi Webhook 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi nhật ký Thông báo (Info)": {
+      "main": [
+        [
+          {
+            "node": "Phản hồi Webhook 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi nhận Kiểm tra kết nối": {
+      "main": [
+        [
+          {
+            "node": "Phản hồi Webhook 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Ho_Chi_Minh"
+  },
+  "versionId": "7c94f82e-5f41-4c28-a14d-6e3a1f88b901",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "kidsguard-n8n-alerts-v1"
+  },
+  "tags": [
+    {
+      "name": "kidsguard"
+    },
+    {
+      "name": "parental-alerts"
+    }
+  ]
+}

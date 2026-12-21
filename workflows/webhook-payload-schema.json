@@ -1,0 +1,332 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kidsguard.local/schemas/webhook-payload-v1.json",
+  "title": "KidsGuard Outbound Webhook Payload Schema",
+  "description": "Lược đồ JSON Schema (Draft 2020-12) mô tả chính xác các gói tin outbound webhook do server/src/connectors/webhook.js phát đi (connector.test và alert.created) cùng quy chuẩn header và chữ ký HMAC-SHA256.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ConnectorTestPayload"
+    },
+    {
+      "$ref": "#/$defs/AlertCreatedPayload"
+    }
+  ],
+  "$defs": {
+    "ConnectorTestPayload": {
+      "type": "object",
+      "description": "Gói tin kiểm tra kết nối do testWebhookConnection() phát đi khi phụ huynh nhấn Kiểm tra kết nối.",
+      "required": [
+        "event",
+        "timestamp",
+        "source",
+        "text",
+        "connector"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "connector.test"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Thời điểm phát gói tin theo chuẩn ISO-8601 UTC."
+        },
+        "source": {
+          "const": "kidsguard"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Câu tóm tắt tiếng Việt cho hệ thống nhận nhanh."
+        },
+        "connector": {
+          "type": "object",
+          "required": [
+            "name",
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "type": {
+              "const": "webhook"
+            }
+          }
+        }
+      }
+    },
+    "AlertCreatedPayload": {
+      "type": "object",
+      "description": "Gói tin cảnh báo thời gian thực do sendWebhookAlert() phát đi sau khi bản ghi alerts đã commit vào PostgreSQL.",
+      "required": [
+        "event",
+        "timestamp",
+        "source",
+        "text",
+        "alert"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "alert.created"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Thời điểm phát gói tin theo chuẩn ISO-8601 UTC."
+        },
+        "source": {
+          "const": "kidsguard"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Chuỗi tóm tắt có tiền tố [KidsGuard]."
+        },
+        "alert": {
+          "$ref": "#/$defs/AlertObject"
+        }
+      }
+    },
+    "AlertObject": {
+      "type": "object",
+      "required": [
+        "id",
+        "child_id",
+        "child_name",
+        "device_id",
+        "rule_id",
+        "type",
+        "severity",
+        "message",
+        "metadata",
+        "created_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Mã định danh cảnh báo (BIGINT biểu diễn dạng chuỗi)."
+        },
+        "child_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Mã định danh hồ sơ trẻ (BIGINT dạng chuỗi)."
+        },
+        "child_name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Tên hiển thị của hồ sơ trẻ."
+        },
+        "device_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Mã thiết bị liên quan (có thể null khi giới hạn ngày tổng hợp từ nhiều thiết bị)."
+        },
+        "rule_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Mã quy tắc kích hoạt cảnh báo (luôn null với device_offline)."
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "daily_limit_exceeded",
+            "app_limit_exceeded",
+            "blocked_app_used",
+            "device_offline"
+          ]
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "critical"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "description": "Thông điệp cảnh báo tiếng Việt dành cho phụ huynh."
+        },
+        "metadata": {
+          "$ref": "#/$defs/AlertMetadata"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Thời điểm tạo cảnh báo theo chuẩn ISO-8601 UTC."
+        }
+      }
+    },
+    "AlertMetadata": {
+      "type": "object",
+      "description": "Dữ liệu chi tiết đi kèm theo từng loại cảnh báo (daily_limit_exceeded, app_limit_exceeded, blocked_app_used, device_offline).",
+      "additionalProperties": true,
+      "properties": {
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "used_seconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit_minutes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "package_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "app_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "device_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "android",
+            "ios",
+            "windows",
+            "macos",
+            "linux",
+            "web",
+            "router"
+          ]
+        },
+        "last_seen_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "offline_hours_threshold": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "WebhookHeaders": {
+      "type": "object",
+      "description": "Các HTTP header viết thường do server/src/connectors/webhook.js gửi kèm mỗi yêu cầu POST.",
+      "required": [
+        "content-type",
+        "user-agent",
+        "x-kidsguard-event",
+        "x-kidsguard-timestamp"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "content-type": {
+          "type": "string",
+          "pattern": "^application/json(?:;\\s*charset=utf-8)?$"
+        },
+        "user-agent": {
+          "const": "KidsGuard-Webhook/1.0"
+        },
+        "x-kidsguard-event": {
+          "type": "string",
+          "enum": [
+            "connector.test",
+            "alert.created"
+          ]
+        },
+        "x-kidsguard-timestamp": {
+          "type": "string",
+          "pattern": "^[0-9]{10,12}$",
+          "description": "Dấu thời gian Unix tính bằng giây (Math.floor(Date.now() / 1000))."
+        },
+        "x-kidsguard-signature": {
+          "type": "string",
+          "pattern": "^sha256=[0-9a-f]{64}$",
+          "description": "Có mặt khi kết nối Webhook có cấu hình secret; giá trị là sha256=HMAC_SHA256(secret, `${timestamp}.${rawBody}`)."
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event": "connector.test",
+      "timestamp": "2026-12-21T03:30:00.000Z",
+      "source": "kidsguard",
+      "text": "KidsGuard: Kiểm tra kết nối webhook \"n8n Gia đình\" thành công.",
+      "connector": {
+        "name": "n8n Gia đình",
+        "type": "webhook"
+      }
+    },
+    {
+      "event": "alert.created",
+      "timestamp": "2026-12-21T03:30:05.000Z",
+      "source": "kidsguard",
+      "text": "[KidsGuard] Bé Minh đã mở ứng dụng cần cảnh báo TikTok (12 phút) trong ngày 2026-12-21.",
+      "alert": {
+        "id": "101",
+        "child_id": "7",
+        "child_name": "Bé Minh",
+        "device_id": "14",
+        "rule_id": "9",
+        "type": "blocked_app_used",
+        "severity": "critical",
+        "message": "Bé Minh đã mở ứng dụng cần cảnh báo TikTok (12 phút) trong ngày 2026-12-21.",
+        "metadata": {
+          "date": "2026-12-21",
+          "package_name": "com.zhiliaoapp.musically",
+          "app_name": "TikTok",
+          "used_seconds": 720
+        },
+        "created_at": "2026-12-21T03:30:04.000Z"
+      }
+    }
+  ],
+  "x-kidsguard": {
+    "headers": {
+      "required": [
+        "Content-Type: application/json; charset=utf-8",
+        "User-Agent: KidsGuard-Webhook/1.0",
+        "X-KidsGuard-Event: connector.test | alert.created",
+        "X-KidsGuard-Timestamp: <unix-epoch-seconds>"
+      ],
+      "conditional": [
+        "X-KidsGuard-Signature: sha256=<64-char-lowercase-hex> (sent whenever connector secret is configured)"
+      ]
+    },
+    "hmac": {
+      "algorithm": "HMAC-SHA256",
+      "header": "X-KidsGuard-Signature",
+      "timestamp_header": "X-KidsGuard-Timestamp",
+      "prefix": "sha256=",
+      "signed_input": "${timestamp}.${rawBody}",
+      "encoding": "utf8",
+      "recommended_replay_window_seconds": 300,
+      "constant_time_comparison": "crypto.timingSafeEqual"
+    },
+    "verification_snippets": {
+      "nodejs": "import crypto from 'node:crypto';\n\nexport function verifyKidsGuardWebhook({ rawBody, timestamp, signature, secret, maxSkewSeconds = 300 }) {\n  if (!/^[0-9]{10,12}$/.test(String(timestamp || ''))) return false;\n  if (Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp)) > maxSkewSeconds) return false;\n  if (!/^sha256=[0-9a-f]{64}$/i.test(String(signature || ''))) return false;\n  const expected = `sha256=${crypto.createHmac('sha256', String(secret)).update(`${timestamp}.${rawBody}`, 'utf8').digest('hex')}`;\n  const a = Buffer.from(expected, 'utf8');\n  const b = Buffer.from(String(signature).toLowerCase(), 'utf8');\n  return a.length === b.length && crypto.timingSafeEqual(a, b);\n}",
+      "python": "import hashlib, hmac, re, time\n\ndef verify_kidsguard_webhook(raw_body: str, timestamp: str, signature: str, secret: str, max_skew_seconds: int = 300) -> bool:\n    ts = str(timestamp or '')\n    sig = str(signature or '').lower()\n    if not re.fullmatch(r'[0-9]{10,12}', ts):\n        return False\n    if abs(int(time.time()) - int(ts)) > max_skew_seconds:\n        return False\n    if not re.fullmatch(r'sha256=[0-9a-f]{64}', sig):\n        return False\n    expected = 'sha256=' + hmac.new(str(secret).encode('utf-8'), f'{ts}.{raw_body}'.encode('utf-8'), hashlib.sha256).hexdigest()\n    return hmac.compare_digest(expected, sig)"
+    }
+  }
+}

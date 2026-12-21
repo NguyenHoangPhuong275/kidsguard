@@ -6,7 +6,7 @@ const DEFAULT_INTERVAL_MS = 30 * 60 * 1000;
 
 export async function runOfflineDeviceCheck(
   db,
-  { now = new Date(), offlineHours = DEFAULT_OFFLINE_HOURS } = {}
+  { now = new Date(), offlineHours = DEFAULT_OFFLINE_HOURS, onAlertsCreated, logger } = {}
 ) {
   const hours = Number(offlineHours);
   if (!Number.isFinite(hours) || hours <= 0) {
@@ -14,11 +14,15 @@ export async function runOfflineDeviceCheck(
   }
 
   const nowDate = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(nowDate.getTime())) {
+    throw new Error('now must be a valid Date');
+  }
   const cutoffIso = new Date(nowDate.getTime() - hours * 3_600_000).toISOString();
 
   const res = await db.query(
     `SELECT d.id AS device_id,
             d.name AS device_name,
+            d.platform,
             d.last_seen_at,
             c.id AS child_id,
             c.parent_id,
@@ -29,7 +33,9 @@ export async function runOfflineDeviceCheck(
      JOIN children c ON c.id = d.child_id
      JOIN parents p ON p.id = c.parent_id
      WHERE d.status = 'active'
+       AND d.revoked_at IS NULL
        AND d.is_demo = false
+       AND d.platform <> 'mock'
        AND c.status = 'active'
        AND c.is_demo = false
        AND d.last_seen_at IS NOT NULL
@@ -63,6 +69,7 @@ export async function runOfflineDeviceCheck(
       metadata: {
         date,
         device_name: row.device_name,
+        platform: row.platform,
         last_seen_at: lastSeenDate.toISOString(),
         offline_hours_threshold: hours,
       },
@@ -71,6 +78,15 @@ export async function runOfflineDeviceCheck(
   });
 
   const inserted = await insertAlertsBatch(db, candidates);
+
+  if (inserted.length > 0 && typeof onAlertsCreated === 'function') {
+    try {
+      await onAlertsCreated(inserted);
+    } catch (err) {
+      logger?.error?.({ err }, 'Offline alert dispatch callback failed');
+    }
+  }
+
   return {
     checked: res.rows.length,
     alertsCreated: inserted.length,
@@ -81,7 +97,7 @@ export function startOfflineCheckScheduler(
   db,
   logger,
   intervalMs = DEFAULT_INTERVAL_MS,
-  { offlineHours = DEFAULT_OFFLINE_HOURS } = {}
+  { offlineHours = DEFAULT_OFFLINE_HOURS, onAlertsCreated } = {}
 ) {
   let inFlightPromise = null;
 
@@ -89,7 +105,11 @@ export function startOfflineCheckScheduler(
     if (inFlightPromise) return;
     inFlightPromise = (async () => {
       try {
-        const stats = await runOfflineDeviceCheck(db, { offlineHours });
+        const stats = await runOfflineDeviceCheck(db, {
+          offlineHours,
+          onAlertsCreated,
+          logger,
+        });
         if (stats.alertsCreated > 0) {
           logger.info({ stats }, 'Offline device check completed');
         }

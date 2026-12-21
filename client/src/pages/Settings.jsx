@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, formatApiError } from '../api/client.js';
 import { PairDeviceDialog } from '../components/children/PairDeviceDialog.jsx';
 import { PageHeader } from '../components/layout/PageHeader.jsx';
+import { ConnectorsSection } from '../components/settings/ConnectorsSection.jsx';
 import { Badge } from '../components/ui/Badge.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.jsx';
@@ -182,7 +183,7 @@ export function Settings({
     <div className="kds-settings">
       <PageHeader
         title="Cài đặt"
-        subtitle="Múi giờ gia đình, dữ liệu mẫu và quyền riêng tư."
+        subtitle="Múi giờ gia đình, kết nối thiết bị đa nền tảng, nền tảng ngoài và quyền riêng tư."
         className="kds-settings__header"
       />
 
@@ -271,7 +272,7 @@ export function Settings({
           </form>
         </section>
 
-        {/* 2. Android Device Pairing Bento Card */}
+        {/* 2. Multi-Platform Device Pairing Bento Card */}
         <section className="kds-settings__card" aria-labelledby="kds-set-pair-title">
           <header className="kds-settings__card-head">
             <span
@@ -283,19 +284,28 @@ export function Settings({
             <div className="kds-settings__card-heading">
               <div className="kds-settings__title-row">
                 <h2 id="kds-set-pair-title" className="kds-settings__sec-title">
-                  Ghép nối thiết bị Android
+                  Kết nối thiết bị đa nền tảng
                 </h2>
                 <Badge tone="ok" variant="outline">
                   Sẵn sàng
                 </Badge>
               </div>
               <p className="kds-settings__sec-desc">
-                Tạo mã dùng một lần để đồng bộ trực tiếp từ thiết bị Android của trẻ.
+                Tạo mã dùng một lần để đồng bộ trực tiếp từ điện thoại, máy tính hoặc trình duyệt của trẻ.
               </p>
             </div>
           </header>
 
           <div className="kds-settings__card-body kds-settings__card-stack">
+            <div className="kds-settings__platform-strip" aria-label="Các nền tảng hỗ trợ">
+              <span className="kds-platform-chip kds-platform-chip--android">Android</span>
+              <span className="kds-platform-chip kds-platform-chip--windows">Windows</span>
+              <span className="kds-platform-chip kds-platform-chip--macos">macOS</span>
+              <span className="kds-platform-chip kds-platform-chip--linux">Linux</span>
+              <span className="kds-platform-chip kds-platform-chip--web">Trình duyệt Web</span>
+              <span className="kds-platform-chip kds-platform-chip--ios">iOS</span>
+            </div>
+
             {activeRealChildren.length > 0 ? (
               <>
                 <div className="kds-field">
@@ -324,7 +334,7 @@ export function Settings({
             ) : (
               <>
                 <p className="kds-settings__text">
-                  Thêm ít nhất một hồ sơ trẻ thật trước khi tạo mã ghép nối thiết bị Android.
+                  Thêm ít nhất một hồ sơ trẻ thật trước khi tạo mã ghép nối thiết bị.
                 </p>
                 <div className="kds-settings__card-action">
                   <Link to="/children" className="kds-btn kds-btn--primary">
@@ -384,7 +394,14 @@ export function Settings({
           </div>
         </section>
 
-        {/* 4. Danger Zone — Account Deletion Bento Card */}
+        {/* 4. External Platform Connectors Bento Card */}
+        <ConnectorsSection
+          childrenList={childrenList}
+          parentTimezone={parent?.timezone || DEFAULT_TIMEZONE}
+          onDataMutated={onDataMutated}
+        />
+
+        {/* 5. Danger Zone — Account Deletion Bento Card */}
         <section
           className="kds-settings__card kds-settings__card--wide kds-settings__card--danger"
           aria-labelledby="kds-set-danger-title"

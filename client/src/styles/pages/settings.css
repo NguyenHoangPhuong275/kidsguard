@@ -44,6 +44,10 @@
   animation-delay: 120ms;
 }
 
+.kds-settings__card:nth-child(5) {
+  animation-delay: 140ms;
+}
+
 .kds-settings__card--wide {
   grid-column: 1 / -1;
 }
@@ -54,12 +58,30 @@
 
 .kds-settings__card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--kds-space-3);
   padding: 14px 20px;
   border-bottom: 1px solid var(--kds-border-subtle);
   background-color: var(--kds-subtle-band);
   border-radius: var(--kds-radius-lg) var(--kds-radius-lg) 0 0;
+}
+
+.kds-settings__card-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--kds-space-2);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.kds-settings__platform-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .kds-settings__card-head--danger {
@@ -72,7 +94,7 @@
   flex-direction: column;
   gap: 3px;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 220px;
 }
 
 .kds-settings__title-row {
@@ -194,9 +216,25 @@
     padding: var(--kds-space-3) var(--kds-space-4);
   }
 
+  .kds-settings__card-head-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .kds-settings__card-head-actions .kds-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
   .kds-settings__row {
     flex-direction: column;
     align-items: stretch;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kds-settings__card {
+    animation: none;
   }
 }
 

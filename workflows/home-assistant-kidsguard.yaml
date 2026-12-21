@@ -1,0 +1,174 @@
+# KidsGuard — Tự động hóa Home Assistant nhận cảnh báo phụ huynh qua Webhook
+# Cách cài đặt:
+#   1. Thêm mục này vào tệp automations.yaml của Home Assistant và tải lại Automations.
+#   2. Mở KidsGuard -> Cài đặt -> Kết nối nền tảng ngoài -> Thêm Webhook:
+#      URL: https://<ten-mien-home-assistant>/api/webhook/kidsguard_parent_alerts
+#      (Nên dùng HTTPS qua Nabu Casa hoặc reverse proxy; thay notify.mobile_app_parent_phone
+#       bằng dịch vụ điện thoại thực tế của phụ huynh trong Home Assistant.)
+#   3. Nhấn "Kiểm tra kết nối" để xác minh sự kiện connector.test hiển thị thông báo.
+
+- id: kidsguard_parent_alerts_webhook
+  alias: "KidsGuard — Nhận cảnh báo phụ huynh qua Webhook"
+  description: >-
+    Nhận sự kiện alert.created (daily_limit_exceeded, app_limit_exceeded,
+    blocked_app_used, device_offline) và connector.test do KidsGuard Webhook gửi tới,
+    sau đó phát thông báo tới điện thoại phụ huynh và bảng thông báo Home Assistant.
+  mode: queued
+  max: 25
+  trigger:
+    - platform: webhook
+      webhook_id: kidsguard_parent_alerts
+      allowed_methods:
+        - POST
+      local_only: false
+  condition:
+    - condition: template
+      value_template: >-
+        {{ trigger.json is mapping and trigger.json.get('source') == 'kidsguard' }}
+  action:
+    - choose:
+        - alias: "Kiểm tra kết nối Webhook (connector.test)"
+          conditions:
+            - condition: template
+              value_template: "{{ trigger.json.get('event') == 'connector.test' }}"
+          sequence:
+            - service: persistent_notification.create
+              data:
+                notification_id: kidsguard_webhook_test
+                title: "KidsGuard — Kiểm tra kết nối thành công"
+                message: >-
+                  Kết nối "{{ trigger.json.get('connector', {}).get('name', 'Webhook') }}" đã hoạt động.
+                  Nội dung: {{ trigger.json.get('text', '') }}
+                  Thời điểm: {{ trigger.json.get('timestamp', '') }}
+            - service: notify.mobile_app_parent_phone
+              data:
+                title: "KidsGuard — Kiểm tra kết nối"
+                message: >-
+                  {{ trigger.json.get('text', 'Kết nối Webhook KidsGuard tới Home Assistant thành công.') }}
+                data:
+                  tag: kidsguard-connector-test
+
+        - alias: "Cảnh báo khẩn cấp — Mở ứng dụng bị chặn (blocked_app_used)"
+          conditions:
+            - condition: template
+              value_template: >-
+                {{ trigger.json.get('event') == 'alert.created'
+                   and trigger.json.get('alert', {}).get('type') == 'blocked_app_used' }}
+          sequence:
+            - service: notify.mobile_app_parent_phone
+              data:
+                title: "KidsGuard [KHẨN CẤP] — Mở ứng dụng bị chặn"
+                message: >-
+                  {{ trigger.json.get('alert', {}).get('message') or trigger.json.get('text', 'Phát hiện mở ứng dụng bị chặn.') }}
+                  (Hồ sơ: {{ trigger.json.get('alert', {}).get('child_name') or 'Hồ sơ trẻ' }}
+                  | Ứng dụng: {{ trigger.json.get('alert', {}).get('metadata', {}).get('app_name', 'Không rõ') }})
+                data:
+                  tag: "kidsguard-blocked-{{ trigger.json.get('alert', {}).get('id', 'latest') }}"
+                  priority: high
+                  ttl: 0
+                  importance: high
+                  push:
+                    sound:
+                      name: default
+                      critical: 1
+                      volume: 0.9
+            - service: persistent_notification.create
+              data:
+                notification_id: "kidsguard_alert_{{ trigger.json.get('alert', {}).get('id', 'blocked') }}"
+                title: "KidsGuard [KHẨN CẤP] — {{ trigger.json.get('alert', {}).get('child_name') or 'Hồ sơ trẻ' }}"
+                message: >-
+                  {{ trigger.json.get('alert', {}).get('message', '') }}
+                  Ứng dụng: {{ trigger.json.get('alert', {}).get('metadata', {}).get('app_name', 'Không rõ') }}
+                  ({{ trigger.json.get('alert', {}).get('metadata', {}).get('package_name', '') }})
+                  Thời lượng: {{ ((trigger.json.get('alert', {}).get('metadata', {}).get('used_seconds', 0) | int) / 60) | round(0) | int }} phút
+                  Thời điểm: {{ trigger.json.get('alert', {}).get('created_at', trigger.json.get('timestamp', '')) }}
+
+        - alias: "Cảnh báo — Vượt giới hạn thời gian ngày (daily_limit_exceeded)"
+          conditions:
+            - condition: template
+              value_template: >-
+                {{ trigger.json.get('event') == 'alert.created'
+                   and trigger.json.get('alert', {}).get('type') == 'daily_limit_exceeded' }}
+          sequence:
+            - service: notify.mobile_app_parent_phone
+              data:
+                title: "KidsGuard — Vượt giới hạn ngày"
+                message: >-
+                  {{ trigger.json.get('alert', {}).get('message') or trigger.json.get('text', 'Trẻ đã vượt giới hạn thời gian trong ngày.') }}
+                data:
+                  tag: "kidsguard-daily-{{ trigger.json.get('alert', {}).get('child_id', '0') }}-{{ trigger.json.get('alert', {}).get('metadata', {}).get('date', '') }}"
+                  importance: default
+            - service: persistent_notification.create
+              data:
+                notification_id: "kidsguard_alert_{{ trigger.json.get('alert', {}).get('id', 'daily') }}"
+                title: "KidsGuard — Vượt giới hạn ngày ({{ trigger.json.get('alert', {}).get('child_name') or 'Hồ sơ trẻ' }})"
+                message: >-
+                  {{ trigger.json.get('alert', {}).get('message', '') }}
+                  Ngày: {{ trigger.json.get('alert', {}).get('metadata', {}).get('date', '') }}
+                  Đã dùng: {{ ((trigger.json.get('alert', {}).get('metadata', {}).get('used_seconds', 0) | int) / 60) | round(0) | int }} phút /
+                  Giới hạn: {{ trigger.json.get('alert', {}).get('metadata', {}).get('limit_minutes', 0) }} phút
+
+        - alias: "Cảnh báo — Vượt giới hạn ứng dụng (app_limit_exceeded)"
+          conditions:
+            - condition: template
+              value_template: >-
+                {{ trigger.json.get('event') == 'alert.created'
+                   and trigger.json.get('alert', {}).get('type') == 'app_limit_exceeded' }}
+          sequence:
+            - service: notify.mobile_app_parent_phone
+              data:
+                title: "KidsGuard — Vượt giới hạn ứng dụng"
+                message: >-
+                  {{ trigger.json.get('alert', {}).get('message') or trigger.json.get('text', 'Trẻ đã vượt giới hạn sử dụng ứng dụng.') }}
+                data:
+                  tag: "kidsguard-applimit-{{ trigger.json.get('alert', {}).get('id', 'latest') }}"
+                  importance: default
+            - service: persistent_notification.create
+              data:
+                notification_id: "kidsguard_alert_{{ trigger.json.get('alert', {}).get('id', 'applimit') }}"
+                title: "KidsGuard — Vượt giới hạn ứng dụng ({{ trigger.json.get('alert', {}).get('child_name') or 'Hồ sơ trẻ' }})"
+                message: >-
+                  {{ trigger.json.get('alert', {}).get('message', '') }}
+                  Ứng dụng: {{ trigger.json.get('alert', {}).get('metadata', {}).get('app_name', 'Không rõ') }}
+                  ({{ trigger.json.get('alert', {}).get('metadata', {}).get('package_name', '') }})
+                  Giới hạn: {{ trigger.json.get('alert', {}).get('metadata', {}).get('limit_minutes', 0) }} phút
+
+        - alias: "Cảnh báo — Thiết bị ngừng đồng bộ (device_offline)"
+          conditions:
+            - condition: template
+              value_template: >-
+                {{ trigger.json.get('event') == 'alert.created'
+                   and trigger.json.get('alert', {}).get('type') == 'device_offline' }}
+          sequence:
+            - service: notify.mobile_app_parent_phone
+              data:
+                title: "KidsGuard — Thiết bị ngừng đồng bộ"
+                message: >-
+                  {{ trigger.json.get('alert', {}).get('message') or trigger.json.get('text', 'Thiết bị của trẻ đã ngừng đồng bộ.') }}
+                data:
+                  tag: "kidsguard-offline-{{ trigger.json.get('alert', {}).get('device_id', 'unknown') }}"
+                  importance: default
+            - service: persistent_notification.create
+              data:
+                notification_id: "kidsguard_alert_{{ trigger.json.get('alert', {}).get('id', 'offline') }}"
+                title: "KidsGuard — Thiết bị ngoại tuyến ({{ trigger.json.get('alert', {}).get('child_name') or 'Hồ sơ trẻ' }})"
+                message: >-
+                  {{ trigger.json.get('alert', {}).get('message', '') }}
+                  Thiết bị: {{ trigger.json.get('alert', {}).get('metadata', {}).get('device_name', 'Không rõ') }}
+                  ({{ trigger.json.get('alert', {}).get('metadata', {}).get('platform', '') }})
+                  Ngưỡng kiểm tra: {{ trigger.json.get('alert', {}).get('metadata', {}).get('offline_hours_threshold', 24) }} giờ
+
+      default:
+        - service: notify.mobile_app_parent_phone
+          data:
+            title: "KidsGuard — Thông báo mới ({{ trigger.json.get('alert', {}).get('severity', 'info') }})"
+            message: >-
+              {{ trigger.json.get('alert', {}).get('message') or trigger.json.get('text', 'Có thông báo mới từ KidsGuard.') }}
+            data:
+              tag: "kidsguard-info-{{ trigger.json.get('alert', {}).get('id', 'general') }}"
+        - service: persistent_notification.create
+          data:
+            notification_id: "kidsguard_alert_{{ trigger.json.get('alert', {}).get('id', 'general') }}"
+            title: "KidsGuard — Thông báo hoạt động"
+            message: >-
+              {{ trigger.json.get('alert', {}).get('message') or trigger.json.get('text', 'Có thông báo mới từ KidsGuard.') }}

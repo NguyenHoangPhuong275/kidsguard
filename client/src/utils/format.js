@@ -124,13 +124,112 @@ export function formatDataSource(source) {
 const DEVICE_PLATFORM_LABELS = {
   android: 'Android',
   ios: 'iOS',
+  windows: 'Windows',
+  macos: 'macOS',
+  linux: 'Linux',
+  web: 'Trình duyệt Web',
+  router: 'Bộ lọc DNS',
   mock: 'Dữ liệu mẫu',
+};
+
+const DEVICE_PLATFORM_ICONS = {
+  android: 'smartphone',
+  ios: 'smartphone',
+  windows: 'monitor',
+  macos: 'laptop',
+  linux: 'monitor',
+  web: 'globe',
+  router: 'router',
+  mock: 'sparkles',
 };
 
 export function formatDevicePlatform(platform) {
   if (!platform) return '';
   const key = String(platform).toLowerCase();
   return DEVICE_PLATFORM_LABELS[key] || String(platform);
+}
+
+export function getDevicePlatformIcon(platform) {
+  if (!platform) return 'smartphone';
+  const key = String(platform).toLowerCase();
+  return DEVICE_PLATFORM_ICONS[key] || 'smartphone';
+}
+
+export const DEVICE_FRESHNESS_ONLINE_MS = 2 * 60 * 60 * 1000;
+export const DEVICE_FRESHNESS_STALE_MS = 24 * 60 * 60 * 1000;
+
+export function getDeviceFreshness(lastSeenAt, nowMs = Date.now()) {
+  if (!lastSeenAt) {
+    return { status: 'offline', label: 'Chưa đồng bộ' };
+  }
+  const ts = Date.parse(lastSeenAt);
+  if (!Number.isFinite(ts)) {
+    return { status: 'offline', label: 'Chưa rõ trạng thái' };
+  }
+  const diff = Math.max(0, nowMs - ts);
+  if (diff <= DEVICE_FRESHNESS_ONLINE_MS) {
+    return { status: 'online', label: 'Vừa đồng bộ' };
+  }
+  if (diff <= DEVICE_FRESHNESS_STALE_MS) {
+    return { status: 'stale', label: 'Đồng bộ trong 24g' };
+  }
+  return { status: 'offline', label: 'Quá 24g chưa đồng bộ' };
+}
+
+export const CONNECTOR_TYPE_LABELS = {
+  telegram: 'Telegram',
+  discord: 'Discord',
+  webhook: 'Webhook tùy chỉnh',
+  nextdns: 'NextDNS',
+  adguard_home: 'AdGuard Home',
+};
+
+export function formatConnectorType(type) {
+  if (!type) return '';
+  const key = String(type).toLowerCase();
+  return CONNECTOR_TYPE_LABELS[key] || String(type);
+}
+
+export const CONNECTOR_STATUS_LABELS = {
+  active: 'Đang hoạt động',
+  error: 'Lỗi kết nối',
+  disabled: 'Tạm tắt',
+};
+
+export const CONNECTOR_STATUS_TONES = {
+  active: 'ok',
+  error: 'danger',
+  disabled: 'neutral',
+};
+
+export function formatConnectorStatus(status) {
+  if (!status) return '';
+  const key = String(status).toLowerCase();
+  return CONNECTOR_STATUS_LABELS[key] || String(status);
+}
+
+export function getConnectorStatusTone(status) {
+  if (!status) return 'neutral';
+  const key = String(status).toLowerCase();
+  return CONNECTOR_STATUS_TONES[key] || 'neutral';
+}
+
+export function getConnectorCategory(type) {
+  const key = String(type || '').toLowerCase();
+  if (key === 'nextdns' || key === 'adguard_home') return 'dns_sync';
+  return 'outbound_alert';
+}
+
+export const CONNECTOR_DELIVERY_DIRECTION_LABELS = {
+  outbound_alert: 'Gửi cảnh báo',
+  inbound_sync: 'Đồng bộ DNS',
+  test: 'Kiểm tra kết nối',
+};
+
+export function formatDeliveryDirection(direction) {
+  if (!direction) return '';
+  const key = String(direction).toLowerCase();
+  return CONNECTOR_DELIVERY_DIRECTION_LABELS[key] || String(direction);
 }
 
 export const CHILD_STATUS_LABELS = {

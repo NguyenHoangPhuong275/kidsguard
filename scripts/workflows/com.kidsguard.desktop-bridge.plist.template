@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.kidsguard.desktop-bridge</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__NODE_BIN__</string>
+    <string>__BRIDGE_SCRIPT__</string>
+    <string>--platform</string>
+    <string>macos</string>
+    <string>--watch</string>
+    <string>__INTERVAL_SECONDS__</string>
+    <string>--sample</string>
+    <string>__SAMPLE_SECONDS__</string>
+    <string>--api</string>
+    <string>__API_URL__</string>
+    <string>--token-file</string>
+    <string>__TOKEN_FILE__</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__SERVER_DIR__</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>__LOG_OUT__</string>
+  <key>StandardErrorPath</key>
+  <string>__LOG_ERR__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__PATH_ENV__</string>
+  </dict>
+</dict>
+</plist>

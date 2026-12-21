@@ -1,5 +1,40 @@
 import { getIsoWeekdayForDateString } from '../lib/timezone.js';
 
+const poolAlertDispatchers = new WeakMap();
+const activeAlertDispatchers = [];
+
+export function registerAlertDispatcher(pool, dispatcherFn) {
+  if (typeof dispatcherFn !== 'function') {
+    return () => {};
+  }
+  const entry = { pool: pool || null, dispatch: dispatcherFn };
+  if (pool && typeof pool === 'object') {
+    poolAlertDispatchers.set(pool, dispatcherFn);
+  }
+  activeAlertDispatchers.push(entry);
+
+  return () => {
+    if (pool && typeof pool === 'object' && poolAlertDispatchers.get(pool) === dispatcherFn) {
+      poolAlertDispatchers.delete(pool);
+    }
+    const idx = activeAlertDispatchers.indexOf(entry);
+    if (idx !== -1) {
+      activeAlertDispatchers.splice(idx, 1);
+    }
+  };
+}
+
+function resolveAlertDispatcher(dbClient) {
+  if (dbClient && typeof dbClient === 'object') {
+    const direct = poolAlertDispatchers.get(dbClient);
+    if (direct) return direct;
+  }
+  if (activeAlertDispatchers.length > 0) {
+    return activeAlertDispatchers[activeAlertDispatchers.length - 1].dispatch;
+  }
+  return null;
+}
+
 function formatDurationLabel(seconds) {
   const safe = Math.max(0, Math.round(Number(seconds) || 0));
   if (safe > 0 && safe < 60) return '< 1 phút';
@@ -179,7 +214,7 @@ export async function insertAlertsBatch(dbClient, candidates) {
      ) AS a(parent_id, child_id, device_id, rule_id, type, severity, message, metadata, dedupe_key)
      ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
      RETURNING id, parent_id, child_id, device_id, rule_id, type,
-               severity, message, is_read, dedupe_key, created_at`,
+               severity, message, metadata, is_read, dedupe_key, created_at`,
     [
       candidates.map((a) => a.parent_id),
       candidates.map((a) => a.child_id),
@@ -192,6 +227,17 @@ export async function insertAlertsBatch(dbClient, candidates) {
       candidates.map((a) => a.dedupe_key),
     ]
   );
+
+  if (res.rows.length > 0) {
+    const dispatcher = resolveAlertDispatcher(dbClient);
+    if (dispatcher) {
+      try {
+        Promise.resolve(dispatcher(res.rows)).catch(() => {});
+      } catch {
+        // Never allow connector dispatch to interfere with alert persistence
+      }
+    }
+  }
 
   return res.rows;
 }

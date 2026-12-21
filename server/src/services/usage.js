@@ -293,6 +293,34 @@ export function validateAndNormalizeUsageIngestion(input, { timeZone, now = new 
     nullOrFieldDetails
   );
 
+  let batteryLevel = null;
+  if (input?.battery_level !== undefined && input?.battery_level !== null) {
+    if (
+      !Number.isInteger(input.battery_level) ||
+      input.battery_level < 0 ||
+      input.battery_level > 100
+    ) {
+      nullOrFieldDetails.push({
+        field: 'battery_level',
+        message: 'Mức pin phải là số nguyên từ 0 đến 100 hoặc null.',
+      });
+    } else {
+      batteryLevel = input.battery_level;
+    }
+  }
+
+  let isCharging = null;
+  if (input?.is_charging !== undefined && input?.is_charging !== null) {
+    if (typeof input.is_charging !== 'boolean') {
+      nullOrFieldDetails.push({
+        field: 'is_charging',
+        message: 'Trạng thái sạc phải là giá trị boolean hoặc null.',
+      });
+    } else {
+      isCharging = input.is_charging;
+    }
+  }
+
   if (nullOrFieldDetails.length > 0) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Dữ liệu đồng bộ không hợp lệ.', nullOrFieldDetails);
   }
@@ -313,7 +341,12 @@ export function validateAndNormalizeUsageIngestion(input, { timeZone, now = new 
     );
   }
 
-  const rawSnapshots = Array.isArray(input?.snapshots) ? input.snapshots : [];
+  if (!Array.isArray(input?.snapshots) || input.snapshots.length > 500) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Dữ liệu sử dụng ứng dụng không hợp lệ.', [
+      { field: 'snapshots', message: 'Danh sách bản ghi phải là mảng tối đa 500 mục.' },
+    ]);
+  }
+  const rawSnapshots = input.snapshots;
   const dedupedMap = new Map();
   const snapshotDetails = [];
 
@@ -409,24 +442,35 @@ export function validateAndNormalizeUsageIngestion(input, { timeZone, now = new 
     throw new AppError(400, 'VALIDATION_ERROR', 'Dữ liệu sử dụng ứng dụng không hợp lệ.', snapshotDetails);
   }
 
+  const sortedSnapshots = [...dedupedMap.values()].sort((a, b) => {
+    if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+    if (a.package_name !== b.package_name) return a.package_name < b.package_name ? -1 : 1;
+    return 0;
+  });
+
   return {
     reportedAtIso: new Date(reportedAtMs).toISOString(),
-    batteryLevel: input?.battery_level ?? null,
-    isCharging: input?.is_charging ?? null,
+    batteryLevel,
+    isCharging,
     osVersion,
     agentVersion,
     childToday,
-    snapshots: [...dedupedMap.values()],
+    snapshots: sortedSnapshots,
   };
 }
 
-export async function ingestAgentUsage(pool, { agentDevice, input, now = new Date() }) {
+export async function ingestAgentUsage(
+  pool,
+  { agentDevice, input, now = new Date(), onAlertsCreated }
+) {
   const normalized = validateAndNormalizeUsageIngestion(input, {
     timeZone: agentDevice.effectiveTimezone,
     now,
   });
 
-  return withTransaction(pool, async (client) => {
+  let createdAlerts = [];
+
+  const result = await withTransaction(pool, async (client) => {
     const heartbeatRes = await client.query(
       `UPDATE devices d
        SET last_seen_at = now(),
@@ -440,6 +484,7 @@ export async function ingestAgentUsage(pool, { agentDevice, input, now = new Dat
          AND c.id = d.child_id
          AND d.status = 'active'
          AND d.is_demo = false
+         AND d.platform <> 'mock'
          AND c.status = 'active'
          AND c.is_demo = false
        RETURNING d.id AS device_id,
@@ -458,6 +503,21 @@ export async function ingestAgentUsage(pool, { agentDevice, input, now = new Dat
 
     const activeRow = heartbeatRes.rows[0];
     if (!activeRow) {
+      const pausedRes = await client.query(
+        `SELECT 1
+         FROM devices d
+         JOIN children c ON c.id = d.child_id
+         WHERE d.id = $1
+           AND d.status = 'active'
+           AND d.is_demo = false
+           AND d.platform <> 'mock'
+           AND c.is_demo = false
+           AND c.status = 'paused'`,
+        [agentDevice.deviceId]
+      );
+      if (pausedRes.rowCount > 0) {
+        throw new AppError(403, 'CHILD_PAUSED', 'Hồ sơ trẻ đang tạm dừng theo dõi.');
+      }
       throw new AppError(
         401,
         'INVALID_AGENT_TOKEN',
@@ -597,6 +657,7 @@ export async function ingestAgentUsage(pool, { agentDevice, input, now = new Dat
             }
 
             const inserted = await insertAlertsBatch(client, candidates);
+            createdAlerts = inserted;
             alertsCreated = inserted.length;
           }
         }
@@ -612,4 +673,10 @@ export async function ingestAgentUsage(pool, { agentDevice, input, now = new Dat
       child_id: String(activeRow.child_id),
     };
   });
+
+  if (createdAlerts.length > 0 && typeof onAlertsCreated === 'function') {
+    Promise.resolve(onAlertsCreated(createdAlerts)).catch(() => {});
+  }
+
+  return result;
 }

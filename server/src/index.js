@@ -10,18 +10,22 @@ import { createAuthGuards } from './auth/session.js';
 import { loadConfig } from './config.js';
 import { createDbPool } from './db.js';
 import { startCleanupScheduler } from './jobs/cleanup.js';
+import { startConnectorSyncScheduler } from './jobs/connector-sync.js';
 import { startOfflineCheckScheduler } from './jobs/offline-check.js';
 import { registerErrorHandler } from './lib/errors.js';
 import { registerAlertsRoutes } from './routes/alerts.js';
 import { registerAuditRoutes } from './routes/audit.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerChildrenRoutes } from './routes/children.js';
+import { registerConnectorsRoutes } from './routes/connectors.js';
 import { registerDevicesRoutes } from './routes/devices.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerOverviewRoutes } from './routes/overview.js';
 import { registerRulesRoutes } from './routes/rules.js';
 import { registerUsageRoutes } from './routes/usage.js';
+import { dispatchAlertsToConnectors } from './services/connectors.js';
 import { createAgentAuthGuard } from './services/devices.js';
+import { registerAlertDispatcher } from './services/rule-evaluator.js';
 
 const fastifyRequire = createRequire(import.meta.resolve('fastify'));
 const AjvCompiler = fastifyRequire('@fastify/ajv-compiler');
@@ -40,6 +44,7 @@ export async function buildApp({
   googleOAuth = createGoogleOAuthClient(config),
   enableScheduler = true,
   logger = config.nodeEnv !== 'test',
+  connectorOptions = {},
 } = {}) {
   const app = Fastify({
     logger: logger === true ? { redact: LOGGER_REDACT_PATHS } : logger,
@@ -100,6 +105,16 @@ export async function buildApp({
 
   let stopCleanup = async () => {};
   let stopOfflineCheck = async () => {};
+  let stopConnectorSync = async () => {};
+  let unregisterAlertDispatcher = () => {};
+  const inFlightDispatches = new Set();
+
+  const drainConnectorDispatches = async () => {
+    while (inFlightDispatches.size > 0) {
+      await Promise.allSettled([...inFlightDispatches]);
+    }
+  };
+
   try {
     // Prevent intermediate proxies or shared browsers from caching sensitive API/auth responses
     app.addHook('onSend', async (request, reply, payload) => {
@@ -114,6 +129,53 @@ export async function buildApp({
 
     const guards = createAuthGuards({ db: pool, config });
     const agentAuthGuard = createAgentAuthGuard({ db: pool });
+    const encryptionKey = config.connectorEncryptionKey || config.csrfSecret;
+    const connectorRuntimeOptions = {
+      requireHttps: config.isProduction,
+      allowPrivateNetwork: Boolean(
+        !config.isProduction &&
+          (connectorOptions.allowPrivateNetwork ?? config.allowPrivateConnectors)
+      ),
+      fetchImpl: connectorOptions.fetchImpl,
+      lookupImpl: connectorOptions.lookupImpl,
+      baseUrls: connectorOptions.baseUrls,
+      timeoutMs: connectorOptions.timeoutMs,
+    };
+
+    unregisterAlertDispatcher = registerAlertDispatcher(pool, (insertedAlerts) => {
+      if (!Array.isArray(insertedAlerts) || insertedAlerts.length === 0) return;
+      const byParent = new Map();
+      for (const alert of insertedAlerts) {
+        if (!alert || alert.parent_id === undefined || alert.parent_id === null) continue;
+        const pid = String(alert.parent_id);
+        let list = byParent.get(pid);
+        if (!list) {
+          list = [];
+          byParent.set(pid, list);
+        }
+        list.push(alert);
+      }
+
+      for (const [parentId, alerts] of byParent.entries()) {
+        const task = new Promise((resolve) => setImmediate(resolve))
+          .then(() =>
+            dispatchAlertsToConnectors(pool, {
+              parentId,
+              alerts,
+              encryptionKey,
+              runtimeOptions: connectorRuntimeOptions,
+              logger: app.log,
+            })
+          )
+          .catch(() => {})
+          .finally(() => {
+            inFlightDispatches.delete(task);
+          });
+        inFlightDispatches.add(task);
+      }
+    });
+
+    app.waitForConnectorDispatches = drainConnectorDispatches;
 
     registerHealthRoutes(app, { db: pool });
     registerAuthRoutes(app, { db: pool, config, googleOAuth, guards });
@@ -124,22 +186,41 @@ export async function buildApp({
     registerRulesRoutes(app, { db: pool, guards });
     registerAlertsRoutes(app, { db: pool, guards });
     registerAuditRoutes(app, { db: pool, guards });
+    registerConnectorsRoutes(app, {
+      db: pool,
+      config,
+      guards,
+      connectorOptions: connectorRuntimeOptions,
+    });
 
     if (enableScheduler) {
       stopCleanup = startCleanupScheduler(pool, app.log, undefined, {
         retentionUsageDays: config.retentionUsageDays,
       });
       stopOfflineCheck = startOfflineCheckScheduler(pool, app.log);
+      stopConnectorSync = startConnectorSyncScheduler(
+        pool,
+        app.log,
+        (config.connectorSyncIntervalMinutes || 60) * 60 * 1000,
+        {
+          encryptionKey,
+          runtimeOptions: connectorRuntimeOptions,
+        }
+      );
     }
 
     app.addHook('onClose', async () => {
-      await Promise.allSettled([stopCleanup(), stopOfflineCheck()]);
+      await Promise.allSettled([stopCleanup(), stopOfflineCheck(), stopConnectorSync()]);
+      unregisterAlertDispatcher();
+      await drainConnectorDispatches();
       if (typeof pool.end === 'function') {
         await pool.end();
       }
     });
   } catch (err) {
-    await Promise.allSettled([stopCleanup(), stopOfflineCheck()]);
+    await Promise.allSettled([stopCleanup(), stopOfflineCheck(), stopConnectorSync()]);
+    unregisterAlertDispatcher();
+    await drainConnectorDispatches();
     if (ownsPool && typeof pool.end === 'function') {
       await pool.end().catch(() => {});
     }

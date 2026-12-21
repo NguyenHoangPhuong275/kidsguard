@@ -6,6 +6,6 @@ export const listAuditLogsQuerySchema = {
   properties: {
     ...paginationQueryProps,
     childId: positiveIdSchema,
-    targetType: { type: 'string', enum: ['parent', 'child', 'device', 'rule'] },
+    targetType: { type: 'string', enum: ['parent', 'child', 'device', 'rule', 'connector'] },
   },
 };

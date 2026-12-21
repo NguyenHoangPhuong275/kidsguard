@@ -1,0 +1,22 @@
+# 2026-12-21 — Operational Workflows, CI/CD & Automation Templates Audit
+
+- **Scope:** Shipped end-to-end operational workflows across GitHub Actions CI/CD, zero-dependency static security/UX/MV3 gates, deterministic MV3 extension packaging, local `.env` bootstrap, cross-OS background autostart daemons (Windows/macOS/Linux), external automation templates (n8n, Home Assistant, Apple Shortcuts iOS, Draft 2020-12 webhook schema), and Settings **Mẫu tự động hóa** modal (`WorkflowTemplatesDialog.jsx`); `MVP.md` untouched and `0` regressions.
+- **CI/CD, Static Gates & Extension Packaging (`.github/workflows/*`, `scripts/{verify-static-gates,package-extension}.mjs`):**
+  - `.github/workflows/ci.yml`, `release-extension.yml`, and `security-audit.yml` enforce least-privilege `permissions` (`contents: read` globally, `contents: write` only on `release` job), `0` `pull_request_target`, `0` `${{ github.event.* }}`/`${{ inputs.* }}` shell injection, real `postgres:16-alpine` service, and `MVP.md` PR freeze guard.
+  - `scripts/verify-static-gates.mjs` (`npm run workflow:gates`) enforces `15/15` backend/frontend/MV3 invariants in Node 22 ESM with zero npm deps.
+  - `scripts/package-extension.mjs` (`npm run ext:package`) writes deterministic PKZIP 2.0 `dist/kidsguard-browser-tracker-v1.0.0.zip` (`10` files, `33,509` bytes) + `.sha256`, verified cleanly via PowerShell `Expand-Archive` with `dist/` gitignored.
+- **Local Bootstrap & Cross-OS Autostart (`scripts/workflows/*`, `server/package.json`, `.gitignore`):**
+  - `bootstrap-local.mjs` (`npm run workflow:init`) probes host readiness and atomically creates gitignored `.env` (`0600`) with distinct 64-hex `CSRF_SECRET` & `CONNECTOR_ENCRYPTION_KEY` without printing secrets; supports `--check`, `--dry-run`, `--force`, `--env-file`, `--repo-root`.
+  - `windows-autostart.ps1` (`npm run workflow:windows`) installs non-admin current-user ScheduledTask (`Interactive`, `Limited`, daily logs in gitignored `.local-logs/` with 14-day pruning, zero embedded tokens); live isolated `KidsGuard-QA-Probe` `install -> status -> uninstall` verified clean.
+  - `install-macos.sh` (`launchd` LaunchAgent) and `install-linux.sh` (`systemd --user`) handle safe XML/systemd escaping.
+- **External Automation Templates & UI (`workflows/*`, `WorkflowTemplatesDialog.jsx`, `ConnectorsSection.jsx`, `connectors.css`):**
+  - `workflows/n8n-kidsguard-alerts.json` (HMAC-SHA256 `timingSafeEqual` + `<= 300s` replay guard Code node executed live against real `webhook.js` payloads), `home-assistant-kidsguard.yaml` (all 4 real alert types + `connector.test`), `ios-shortcut-sync.json` (daily `21:00`, validated against real `ingestUsageBodySchema` & `validateAndNormalizeUsageIngestion`), `webhook-payload-schema.json` (Draft 2020-12 + executable Node.js/Python snippets), and `workflows/README.md`.
+  - `<WorkflowTemplatesDialog>` adds 4 accessible tabs (`Tự chạy nền`, `n8n`, `Home Assistant`, `Phím tắt iOS`) with copy toast and real n8n JSON / Home Assistant YAML downloads.
+- **QA Bounces Resolved Before Sign-Off (`#56`, `#58`, `#62`):**
+  - Fixed n8n post-Telegram `$json.alert` clobbering in SMTP escalation & Webhook 200 OK nodes via explicit `$('Xác thực chữ ký HMAC-SHA256').item.json`, and hardened Python snippet against Unicode `.isdigit()` / `None`.
+  - Fixed Linux systemd `WorkingDirectory=` unquoted path (`systemd.exec(5)`).
+  - Added `--repo-root` hermetic fixture to `bootstrap-local.mjs` / `os-workflows.test.js` so `server` `npm test` passes on backend-only CI runners without `client/node_modules`.
+- **Final Verified QA Gate (`@qa-workflows` #64):**
+  - `npm run workflow:gates`: **`15/15`** pass (`0` violations); `npm run check` exit `0`; backend `npm test`: **`154/154`** (`52` suites, `0` fail, `POSTGRES_PROCS=0`).
+  - Frontend `npm test`: **`82/82`** (`8` files, `0` fail); `npm run build`: **`146` modules** (`7` WOFF2, `manifest.webmanifest`); live Chrome E2E `1440×900` & `390×844` (`0` overflow, `>= 44×44px` targets, `0` console/page/HTTP `>= 400` errors, `kg-wf-01` & `kg-wf-02` visually inspected).
+- **Durable lessons captured:** [[delegation/swarm-verification-lessons]]

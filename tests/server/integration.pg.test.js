@@ -70,7 +70,10 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
     ]);
 
     const combined = `${p1.stdout}\n${p2.stdout}`;
-    assert.match(combined, /Applied migrations: 001_init\.sql, 002_device_pairing\.sql/);
+    assert.match(
+      combined,
+      /Applied migrations: 001_init\.sql, 002_device_pairing\.sql, 003_multi_platform_connectors\.sql/
+    );
     assert.match(combined, /All migrations already applied\./);
 
     // Verify in-process idempotency too
@@ -234,10 +237,15 @@ describe('Real PostgreSQL 16 Virtual Environment — Migrations, Constraints & F
       (err) => err.code === '23514'
     );
 
-    // 8. Audit target_type MVP CHECK rejects Phase 3 'connector'
+    // 8. Audit target_type CHECK (expanded in 003) allows 'connector' and rejects unknown values
+    const connAudit = await adminPool.query(
+      `INSERT INTO audit_logs (parent_id, target_type, action) VALUES ($1, 'connector', 'connector.created') RETURNING id`,
+      [pA]
+    );
+    assert.ok(connAudit.rows[0].id);
     await assert.rejects(
       adminPool.query(
-        `INSERT INTO audit_logs (parent_id, target_type, action) VALUES ($1, 'connector', 'x')`,
+        `INSERT INTO audit_logs (parent_id, target_type, action) VALUES ($1, 'unknown_target', 'x')`,
         [pA]
       ),
       (err) => err.code === '23514'

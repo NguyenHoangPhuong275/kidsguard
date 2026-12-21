@@ -529,6 +529,7 @@ describe('Dashboard pages (Overview, Children, Rules, Alerts, Settings, Login)',
     const updateSpy = vi.spyOn(api, 'updateMe').mockResolvedValue({
       parent: { ...parent, name: 'Phụ huynh mới' },
     });
+    vi.spyOn(api, 'listConnectors').mockResolvedValue({ connectors: [] });
 
     const { container } = render(
       <ToastProvider>
@@ -584,6 +585,7 @@ describe('Dashboard pages (Overview, Children, Rules, Alerts, Settings, Login)',
     };
     const onDataMutated = vi.fn();
     vi.spyOn(api, 'deleteDemoData').mockResolvedValue({ deleted_children_count: 2 });
+    vi.spyOn(api, 'listConnectors').mockResolvedValue({ connectors: [] });
 
     const withDemoChildren = [
       { id: '1', display_name: 'Bé Thật', is_demo: false },
@@ -635,7 +637,7 @@ describe('Dashboard pages (Overview, Children, Rules, Alerts, Settings, Login)',
     expect(screen.getByRole('button', { name: /Xóa dữ liệu demo/i })).toBeDisabled();
   });
 
-  it('Settings renders live Android pairing card with real child SelectMenu and empty-state CTA when only demo/archived children exist', async () => {
+  it('Settings renders live multi-platform pairing card with real child SelectMenu and empty-state CTA when only demo/archived children exist', async () => {
     const parent = {
       id: '1',
       email: 'parent@example.com',
@@ -643,6 +645,7 @@ describe('Dashboard pages (Overview, Children, Rules, Alerts, Settings, Login)',
       timezone: 'Asia/Ho_Chi_Minh',
     };
     const onDataMutated = vi.fn();
+    vi.spyOn(api, 'listConnectors').mockResolvedValue({ connectors: [] });
     const createCodeSpy = vi.spyOn(api, 'createPairingCode').mockResolvedValue({
       code: 'PAIR-2026',
       child_id: '2',
@@ -669,7 +672,9 @@ describe('Dashboard pages (Overview, Children, Rules, Alerts, Settings, Login)',
       </ToastProvider>
     );
 
-    const pairSection = screen.getByRole('heading', { name: 'Ghép nối thiết bị Android' }).closest('section');
+    const pairSection = screen
+      .getByRole('heading', { name: 'Kết nối thiết bị đa nền tảng' })
+      .closest('section');
     expect(within(pairSection).getByText('Sẵn sàng')).toBeInTheDocument();
     expect(within(pairSection).queryByText('Sắp ra mắt')).not.toBeInTheDocument();
     expect(document.querySelectorAll('select').length).toBe(0);
@@ -717,7 +722,7 @@ describe('Dashboard pages (Overview, Children, Rules, Alerts, Settings, Login)',
 
     expect(
       within(pairSection).getByText(
-        'Thêm ít nhất một hồ sơ trẻ thật trước khi tạo mã ghép nối thiết bị Android.'
+        'Thêm ít nhất một hồ sơ trẻ thật trước khi tạo mã ghép nối thiết bị.'
       )
     ).toBeInTheDocument();
     const ctaLink = within(pairSection).getByRole('link', { name: 'Đi tới Hồ sơ trẻ' });
@@ -1122,6 +1127,7 @@ describe('Dashboard pages (Overview, Children, Rules, Alerts, Settings, Login)',
     };
     const onAccountDeleted = vi.fn();
     vi.spyOn(api, 'updateMe').mockRejectedValueOnce(new Error('Không lưu được hồ sơ'));
+    vi.spyOn(api, 'listConnectors').mockResolvedValue({ connectors: [] });
     const deleteAccountSpy = vi.spyOn(api, 'deleteAccount').mockResolvedValue(null);
 
     const { container } = render(

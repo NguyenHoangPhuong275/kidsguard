@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api } from '../api/client.js';
+import { api, formatApiError } from '../api/client.js';
 import { AppRanking } from '../components/charts/AppRanking.jsx';
 import { DailyHeatmap } from '../components/charts/DailyHeatmap.jsx';
 import { UsageChart } from '../components/charts/UsageChart.jsx';
@@ -8,11 +8,13 @@ import { ChildCommandCard } from '../components/children/ChildCommandCard.jsx';
 import { ChildRulesAndDevices } from '../components/children/ChildRulesAndDevices.jsx';
 import { Avatar } from '../components/ui/Avatar.jsx';
 import { Badge } from '../components/ui/Badge.jsx';
+import { Button } from '../components/ui/Button.jsx';
 import { Card } from '../components/ui/Card.jsx';
 import { ErrorBanner } from '../components/ui/ErrorBanner.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
 import { PageSkeleton, TableSkeleton } from '../components/ui/Skeleton.jsx';
 import { Table } from '../components/ui/Table.jsx';
+import { useToast } from '../components/ui/Toast.jsx';
 import { useAsyncData } from '../hooks/useAsyncData.js';
 import '../styles/components/page-header.css';
 import '../styles/pages/child-detail.css';
@@ -75,9 +77,11 @@ const APP_TABLE_COLUMNS = [
 ];
 
 function ChildDetailContent({ childId }) {
+  const { showToast } = useToast();
   const [days, setDays] = useState(14);
   const [sourceOverride, setSourceOverride] = useState('');
   const [selectedDate, setSelectedDate] = useState('');
+  const [unlockingSource, setUnlockingSource] = useState(false);
 
   const {
     data: child,
@@ -184,6 +188,26 @@ function ChildDetailContent({ childId }) {
   const dailyLimitMinutes = usage?.daily_limit_minutes || null;
   const isAppsPending = appsLoading || (Boolean(selectedDate) && !appsData && !appsError);
   const dayTotalSeconds = appsError ? 0 : appsData?.total_foreground_seconds || 0;
+  const showSourceUnlockBar = Boolean(
+    child.primary_source_locked && !child.is_demo && child.status !== 'archived'
+  );
+
+  async function handleUnlockPrimarySource() {
+    if (unlockingSource) return;
+    setUnlockingSource(true);
+    try {
+      await api.updateChild(child.id, { primary_source_locked: false });
+      showToast(
+        'Đã mở khóa tự động nguồn. Hồ sơ sẽ tự chuyển sang thiết bị trẻ khi có dữ liệu mới.',
+        'success'
+      );
+      await reloadChild();
+    } catch (err) {
+      showToast(formatApiError(err, 'Không mở khóa được tự động nguồn.'), 'danger');
+    } finally {
+      setUnlockingSource(false);
+    }
+  }
 
   return (
     <div className="kds-detail">
@@ -199,6 +223,27 @@ function ChildDetailContent({ childId }) {
         dailyLimitMinutes={dailyLimitMinutes}
         todayUsedSeconds={todayUsedSeconds}
       />
+
+      {showSourceUnlockBar && (
+        <div className="kds-detail__source-lock-bar" role="region" aria-label="Khóa nguồn dữ liệu">
+          <div className="kds-detail__source-lock-copy">
+            <Icon name="lock" size={16} />
+            <span>
+              Nguồn dữ liệu mặc định đang khóa thủ công. Mở khóa để hồ sơ tự chuyển sang dữ liệu
+              từ thiết bị mới ghép nối.
+            </span>
+          </div>
+          <Button
+            size="compact"
+            className="kds-detail__source-unlock-btn"
+            disabled={unlockingSource}
+            onClick={handleUnlockPrimarySource}
+          >
+            <Icon name="unlock" size={14} />
+            <span>{unlockingSource ? 'Đang mở khóa...' : 'Mở khóa tự động nguồn'}</span>
+          </Button>
+        </div>
+      )}
 
       <ErrorBanner message={usageError} onRetry={reloadUsage} />
 

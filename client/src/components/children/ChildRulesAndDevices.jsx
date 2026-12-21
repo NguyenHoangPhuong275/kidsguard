@@ -5,6 +5,8 @@ import {
   describeRuleSummary,
   formatDateTime,
   formatDevicePlatform,
+  getDeviceFreshness,
+  getDevicePlatformIcon,
   hasDemoLabel,
   RULE_TYPE_LABELS,
   RULE_TYPE_TONES,
@@ -16,6 +18,22 @@ import { ConfirmDialog } from '../ui/ConfirmDialog.jsx';
 import { Icon } from '../ui/Icon.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { PairDeviceDialog } from './PairDeviceDialog.jsx';
+
+const KNOWN_PLATFORMS = new Set([
+  'android',
+  'ios',
+  'windows',
+  'macos',
+  'linux',
+  'web',
+  'router',
+  'mock',
+]);
+
+function resolvePlatformKey(platform) {
+  const key = String(platform || '').toLowerCase();
+  return KNOWN_PLATFORMS.has(key) ? key : 'android';
+}
 
 export function ChildRulesAndDevices({ child, onDeviceMutated }) {
   const { showToast } = useToast();
@@ -114,7 +132,7 @@ export function ChildRulesAndDevices({ child, onDeviceMutated }) {
               <p className="kds-empty__title">Chưa có thiết bị nào</p>
               {canPairDevice && (
                 <p className="kds-detail__empty-sub">
-                  Tạo mã ghép nối để đồng bộ từ thiết bị Android của trẻ.
+                  Tạo mã ghép nối để đồng bộ từ điện thoại, máy tính hoặc trình duyệt của trẻ.
                 </p>
               )}
             </div>
@@ -126,6 +144,9 @@ export function ChildRulesAndDevices({ child, onDeviceMutated }) {
               const isRealActive = !d.is_demo && d.status === 'active';
               const hasBattery = d.battery_level !== null && d.battery_level !== undefined;
               const isLowBattery = hasBattery && !d.is_charging && Number(d.battery_level) <= 20;
+              const platformKey = resolvePlatformKey(d.platform);
+              const platformIcon = getDevicePlatformIcon(d.platform);
+              const freshness = isRealActive ? getDeviceFreshness(d.last_seen_at) : null;
 
               return (
                 <li
@@ -133,12 +154,19 @@ export function ChildRulesAndDevices({ child, onDeviceMutated }) {
                   className={`kds-detail__device-strip ${isRevoked ? 'kds-detail__device-strip--revoked' : ''}`.trim()}
                 >
                   <div className="kds-detail__device-id">
-                    <span className="kds-detail__device-badge" aria-hidden="true">
-                      <Icon name="smartphone" size={15} />
+                    <span
+                      className={`kds-detail__device-badge kds-device-platform kds-device-platform--${platformKey}`}
+                      aria-hidden="true"
+                    >
+                      <Icon name={platformIcon} size={15} />
                     </span>
                     <span className="kds-detail__device-name">{d.name}</span>
-                    <Badge tone="neutral">{formatDevicePlatform(d.platform)}</Badge>
-                    {d.os_version && <Badge tone="neutral">{d.os_version}</Badge>}
+                    <span className={`kds-platform-chip kds-platform-chip--${platformKey}`}>
+                      {formatDevicePlatform(d.platform)}
+                    </span>
+                    {d.os_version && (
+                      <span className="kds-detail__device-os">{d.os_version}</span>
+                    )}
                     {isRevoked && <Badge tone="danger">Đã thu hồi</Badge>}
                     {isRealActive && <Badge tone="ok">Đang hoạt động</Badge>}
                     {d.is_demo && !hasDemoLabel(d.name) && <Badge tone="neutral">Demo</Badge>}
@@ -146,6 +174,14 @@ export function ChildRulesAndDevices({ child, onDeviceMutated }) {
 
                   <div className="kds-detail__device-footer">
                     <div className="kds-detail__device-meta">
+                      {freshness && (
+                        <span
+                          className={`kds-detail__device-freshness kds-detail__device-freshness--${freshness.status}`}
+                        >
+                          <span className="kds-detail__device-dot" aria-hidden="true" />
+                          <span>{freshness.label}</span>
+                        </span>
+                      )}
                       <span className="kds-detail__device-seen">
                         Cập nhật:{' '}
                         <span className="kds-num">

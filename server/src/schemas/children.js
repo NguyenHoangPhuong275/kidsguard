@@ -21,5 +21,8 @@ export const updateChildBodySchema = {
   type: 'object',
   additionalProperties: false,
   minProperties: 1,
-  properties: childFieldProperties,
+  properties: {
+    ...childFieldProperties,
+    primary_source_locked: { type: 'boolean' },
+  },
 };

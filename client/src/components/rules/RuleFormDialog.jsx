@@ -6,7 +6,7 @@ import { ChildSelect } from '../ui/ChildSelect.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { SelectMenu } from '../ui/SelectMenu.jsx';
 
-const PACKAGE_RE = /^[a-zA-Z0-9._-]+$/;
+const PACKAGE_RE = /^[a-zA-Z0-9._-]+(?::[a-zA-Z0-9._-]+)?$/;
 
 const RULE_TYPE_OPTIONS = Object.entries(RULE_TYPE_LABELS).map(([value, label]) => ({
   value,
@@ -62,7 +62,8 @@ function validateAndBuildRuleInput(form, isEditing) {
     targetPackage = form.target_package.trim();
     if (!targetPackage || targetPackage.length > 200 || !PACKAGE_RE.test(targetPackage)) {
       return {
-        error: 'Mã gói ứng dụng không được để trống và chỉ gồm chữ, số, dấu chấm, gạch ngang, gạch dưới.',
+        error:
+          'Mã ứng dụng không được để trống và chỉ gồm chữ, số, dấu chấm, dấu hai chấm, gạch ngang, gạch dưới.',
         field: 'target_package',
       };
     }
@@ -245,13 +246,12 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
   const isAppRule = isAppRuleType(form.type);
   const isScheduleRule = isScheduleRuleType(form.type);
   const isEditing = Boolean(editingRule);
-  const showPkgHint = isEditing || form.type === 'app_block';
   const pkgDescribedBy = [
     fieldError?.field === 'target_package' ? 'kds-rule-pkg-error' : '',
-    showPkgHint ? 'kds-rule-pkg-hint' : '',
+    'kds-rule-pkg-hint',
   ]
     .filter(Boolean)
-    .join(' ') || undefined;
+    .join(' ');
 
   return (
     <Dialog
@@ -344,7 +344,7 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
               className="kds-input kds-mono"
               required
               maxLength={200}
-              pattern={'[a-zA-Z0-9._\\-]+'}
+              pattern={'[a-zA-Z0-9._\\-]+(:[a-zA-Z0-9._\\-]+)?'}
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
@@ -359,7 +359,7 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
                 setForm((prev) => ({ ...prev, target_package: e.target.value }));
                 clearFieldError('target_package');
               }}
-              placeholder="com.google.android.youtube"
+              placeholder="com.google.android.youtube hoặc web:youtube.com"
             />
             {fieldError?.field === 'target_package' && (
               <span id="kds-rule-pkg-error" className="kds-field-error">
@@ -370,12 +370,15 @@ export function RuleFormDialog({ open, editingRule, defaultChildId, childrenList
               <span id="kds-rule-pkg-hint" className="kds-field__hint">
                 Cố định sau khi tạo; xóa và tạo mới nếu muốn đổi ứng dụng.
               </span>
+            ) : form.type === 'app_block' ? (
+              <span id="kds-rule-pkg-hint" className="kds-field__hint">
+                Gửi cảnh báo ngay khi trẻ mở ứng dụng hoặc trang web này (ví dụ: web:tiktok.com,
+                win:chrome).
+              </span>
             ) : (
-              form.type === 'app_block' && (
-                <span id="kds-rule-pkg-hint" className="kds-field__hint">
-                  Gửi cảnh báo ngay khi trẻ mở ứng dụng này.
-                </span>
-              )
+              <span id="kds-rule-pkg-hint" className="kds-field__hint">
+                Hỗ trợ mã gói Android, web:tenmien.com, win:tenapp hoặc mac:bundle.id.
+              </span>
             )}
           </div>
         )}

@@ -1,0 +1,259 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static-gates:
+    name: Static Quality & Security Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run KidsGuard static gates
+        run: node scripts/verify-static-gates.mjs
+
+      - name: Enforce frozen MVP.md baseline on pull requests
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          CHANGED_FILES="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+          if printf '%s\n' "$CHANGED_FILES" | grep -Fxq 'MVP.md'; then
+            echo "::error file=MVP.md::MVP.md is a frozen Phase 1 baseline and must not be modified."
+            exit 1
+          fi
+
+  backend-pg16:
+    name: Backend & PostgreSQL 16 Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: kidsguard
+          POSTGRES_PASSWORD: ci_test_password
+          POSTGRES_DB: kidsguard_ci
+          POSTGRES_INITDB_ARGS: '--encoding=UTF8'
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U kidsguard -d kidsguard_ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      NODE_ENV: test
+      APP_ORIGIN: http://localhost:5173
+      CSRF_SECRET: ci-only-non-secret-csrf-key-32bytes-00000000
+      DATABASE_URL: postgres://kidsguard:ci_test_password@127.0.0.1:5432/kidsguard_ci
+      TEST_DATABASE_URL: postgres://kidsguard:ci_test_password@127.0.0.1:5432/kidsguard_ci
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 with server npm cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Run backend recursive syntax check
+        working-directory: server
+        run: npm run check
+
+      - name: Run SQL migrations against PostgreSQL 16 (and verify idempotency)
+        working-directory: server
+        run: |
+          set -euo pipefail
+          npm run migrate
+          npm run migrate
+
+      - name: Provision isolated fresh PG16 databases for E2E migration suites
+        working-directory: server
+        run: |
+          node --input-type=module <<'EOF'
+          import pg from 'pg';
+          const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+          await client.connect();
+          try {
+            for (const dbName of ['kidsguard_e2e', 'kidsguard_connectors_e2e']) {
+              await client.query(`CREATE DATABASE ${dbName} ENCODING 'UTF8'`);
+            }
+          } finally {
+            await client.end();
+          }
+          EOF
+
+      # Both integration.pg.test.js and connectors.test.js assert applying migrations
+      # from scratch on a clean DB; give each its own fresh PG16 database while running
+      # all other tests in ../tests/server/*.test.js against the real PG16 service.
+      - name: Run backend unit, bridge, extension, HTTP & workflow test suites
+        working-directory: server
+        run: |
+          set -euo pipefail
+          mapfile -t OTHER_TESTS < <(
+            find ../tests/server -maxdepth 1 -type f -name '*.test.js' \
+              ! -name 'integration.pg.test.js' \
+              ! -name 'connectors.test.js' | sort
+          )
+          node --test "${OTHER_TESTS[@]}"
+
+      - name: Run PostgreSQL 16 integration E2E suite
+        working-directory: server
+        env:
+          TEST_DATABASE_URL: postgres://kidsguard:ci_test_password@127.0.0.1:5432/kidsguard_e2e
+        run: node --test ../tests/server/integration.pg.test.js
+
+      - name: Run PostgreSQL 16 connectors E2E suite
+        working-directory: server
+        env:
+          TEST_DATABASE_URL: postgres://kidsguard:ci_test_password@127.0.0.1:5432/kidsguard_connectors_e2e
+        run: node --test ../tests/server/connectors.test.js
+
+  frontend:
+    name: Frontend Tests & Production Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 with client npm cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install client dependencies
+        working-directory: client
+        run: npm ci
+
+      - name: Run client unit & component tests
+        working-directory: client
+        run: npm test
+
+      - name: Build production client bundle
+        working-directory: client
+        run: npm run build
+
+      - name: Verify PWA manifest and 7 self-hosted WOFF2 fonts
+        run: |
+          set -euo pipefail
+          test -s client/dist/manifest.webmanifest
+          node --input-type=module -e "import fs from 'node:fs'; JSON.parse(fs.readFileSync('client/dist/manifest.webmanifest', 'utf8'));"
+          WOFF2_COUNT="$(find client/dist -type f -name '*.woff2' | wc -l | tr -d '[:space:]')"
+          echo "Found $WOFF2_COUNT WOFF2 font files in client/dist"
+          if [ "$WOFF2_COUNT" -ne 7 ]; then
+            echo "::error::Expected exactly 7 WOFF2 font files in client/dist, found $WOFF2_COUNT"
+            exit 1
+          fi
+
+  extension-package:
+    name: Browser Extension Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Package MV3 browser extension
+        run: node scripts/package-extension.mjs
+
+      - name: Verify ZIP integrity and SHA-256 checksum
+        run: |
+          set -euo pipefail
+          ZIP_FILE="$(find dist -maxdepth 1 -type f -name 'kidsguard-browser-tracker-v*.zip' | head -n 1)"
+          if [ -z "$ZIP_FILE" ]; then
+            echo "::error::No packaged extension ZIP found under dist/"
+            exit 1
+          fi
+          unzip -t "$ZIP_FILE"
+          (cd dist && sha256sum -c "$(basename "$ZIP_FILE").sha256")
+
+      - name: Upload packaged browser extension artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kidsguard-browser-tracker
+          path: dist/kidsguard-browser-tracker-v*
+          if-no-files-found: error
+          retention-days: 14
+
+  docker-build:
+    name: Docker Compose & Image Builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose.yml configuration
+        env:
+          POSTGRES_USER: kidsguard
+          POSTGRES_PASSWORD: ci_dummy_password
+          POSTGRES_DB: kidsguard
+          GOOGLE_CLIENT_ID: ci-dummy-google-client-id.apps.googleusercontent.com
+          GOOGLE_CLIENT_SECRET: ci-dummy-google-client-secret
+          CSRF_SECRET: ci-only-non-secret-csrf-key-32bytes-00000000
+          CONNECTOR_ENCRYPTION_KEY: ci-only-non-secret-connector-key-32bytes-00
+          DOCKER_APP_ORIGIN: https://kidsguard.example.invalid
+          DOCKER_TRUST_PROXY: loopback,uniquelocal
+          DOCKER_GOOGLE_REDIRECT_URI: https://kidsguard.example.invalid/api/auth/google/callback
+        run: docker compose config -q
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build server Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          push: false
+          cache-from: type=gha,scope=server
+          cache-to: type=gha,mode=max,scope=server
+
+      - name: Build client Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: client/Dockerfile
+          push: false
+          cache-from: type=gha,scope=client
+          cache-to: type=gha,mode=max,scope=client

@@ -77,12 +77,28 @@ export function validateChildInput(input, { isUpdate = false } = {}) {
     }
   }
 
+  if (input.primary_source_locked !== undefined && typeof input.primary_source_locked !== 'boolean') {
+    details.push({
+      field: 'primary_source_locked',
+      message: 'Trạng thái khóa nguồn dữ liệu phải là giá trị boolean.',
+    });
+  }
+
   if (details.length > 0) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Dữ liệu hồ sơ trẻ không hợp lệ.', details);
   }
 }
 
 function mergeChildUpdates(before, input) {
+  // Explicit primary_source_locked (e.g., false to unlock auto-switching) takes precedence;
+  // otherwise manual primary_source override locks against automatic mock -> agent switching.
+  const primarySourceLocked =
+    input.primary_source_locked !== undefined
+      ? input.primary_source_locked
+      : input.primary_source !== undefined
+        ? true
+        : before.primary_source_locked;
+
   return {
     display_name:
       input.display_name !== undefined ? input.display_name.trim() : before.display_name,
@@ -101,9 +117,7 @@ function mergeChildUpdates(before, input) {
         : before.timezone,
     primary_source:
       input.primary_source !== undefined ? input.primary_source : before.primary_source,
-    // Manual primary_source update via PATCH always locks against Phase 2 auto-switching
-    primary_source_locked:
-      input.primary_source !== undefined ? true : before.primary_source_locked,
+    primary_source_locked: primarySourceLocked,
     status: input.status !== undefined ? input.status : before.status,
   };
 }
@@ -186,9 +200,13 @@ export async function getChildDetail(pool, { parentId, childId, parentTimezone, 
                'is_demo', d.is_demo,
                'status', d.status,
                'last_seen_at', to_char(d.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+               'revoked_at', to_char(d.revoked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
                'created_at', to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
              )
-             ORDER BY d.created_at ASC, d.id ASC
+             ORDER BY CASE WHEN d.status = 'active' THEN 0 ELSE 1 END ASC,
+                      d.last_seen_at DESC NULLS LAST,
+                      d.created_at DESC,
+                      d.id DESC
            )
            FROM devices d
            WHERE d.child_id = $1

@@ -1,3 +1,13 @@
+export const REAL_DEVICE_PLATFORMS = Object.freeze([
+  'android',
+  'ios',
+  'windows',
+  'macos',
+  'linux',
+  'web',
+  'router',
+]);
+
 export const createPairingCodeBodySchema = {
   type: 'object',
   additionalProperties: false,
@@ -13,7 +23,7 @@ export const pairDeviceBodySchema = {
     device_name: { type: 'string', minLength: 1, maxLength: 100 },
     platform: {
       type: 'string',
-      enum: ['android', 'ios', 'web'],
+      enum: [...REAL_DEVICE_PLATFORMS],
       default: 'android',
     },
     os_version: { type: ['string', 'null'], maxLength: 60 },

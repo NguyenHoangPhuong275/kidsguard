@@ -1,0 +1,177 @@
+{
+  "schema_version": "1.0.0",
+  "name": "KidsGuard Sync",
+  "platform": "ios",
+  "agent_version": "ios-shortcut/1.0.0",
+  "description": "Bản thiết kế Apple Shortcuts và mẫu gói tin JSON gửi trực tiếp tới POST /api/usage để tự động đồng bộ thời lượng sử dụng cùng trạng thái pin từ iPhone/iPad hằng ngày.",
+  "pairing": {
+    "endpoint": "POST /api/devices/pair",
+    "platform": "ios",
+    "cli_command": "npm run ios:sync -- --pair-code XXXX-XXXX --device-name \"iPhone của trẻ\"",
+    "print_shortcut_command": "npm run ios:sync -- --print-shortcut",
+    "token_file": ".local-ios-agent-token.json",
+    "token_field": "agentToken",
+    "steps_vi": [
+      "Mở KidsGuard -> Cài đặt -> Ghép nối thiết bị (hoặc trang chi tiết hồ sơ trẻ) và tạo mã ghép nối 8 ký tự (XXXX-XXXX).",
+      "Trên máy tính, chạy trong thư mục server/: npm run ios:sync -- --pair-code XXXX-XXXX --device-name \"iPhone của trẻ\".",
+      "Mở tệp .local-ios-agent-token.json (quyền 0600, không commit lên Git) và sao chép giá trị trường \"agentToken\"."
+    ]
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/usage",
+    "example_url": "https://kidsguard.example.com/api/usage",
+    "local_dev_url": "http://127.0.0.1:3000/api/usage",
+    "headers": {
+      "Authorization": "Bearer <AGENT_TOKEN>",
+      "Content-Type": "application/json",
+      "Accept": "application/json"
+    },
+    "rate_limit": "60 requests/minute",
+    "max_body_bytes": 65536,
+    "recommended_batch_bytes": 49152
+  },
+  "shortcut_actions": [
+    {
+      "order": 1,
+      "action": "Get Battery Level",
+      "title_vi": "Lấy mức pin hiện tại",
+      "output_variable": "Battery Level",
+      "notes_vi": "Trả về số nguyên 0..100 dùng cho trường battery_level."
+    },
+    {
+      "order": 2,
+      "action": "Get Device Details",
+      "parameter": "System Version",
+      "title_vi": "Lấy phiên bản hệ điều hành iOS/iPadOS",
+      "output_variable": "System Version",
+      "notes_vi": "Ghép thành chuỗi \"iOS <System Version>\" (tối đa 60 ký tự) cho trường os_version."
+    },
+    {
+      "order": 3,
+      "action": "Get Current Date",
+      "title_vi": "Lấy thời điểm hiện tại",
+      "output_variable": "Current Date",
+      "notes_vi": "Dùng chung cho cả reported_at (ISO 8601 UTC) và trường date của từng snapshot."
+    },
+    {
+      "order": 4,
+      "action": "Format Date",
+      "input": "Current Date",
+      "format": "Custom: yyyy-MM-dd'T'HH:mm:ss'Z' (UTC)",
+      "title_vi": "Định dạng thời điểm chuẩn ISO 8601",
+      "output_variable": "ReportedAtISO",
+      "notes_vi": "Phải nằm trong khoảng 30 ngày trước đến 5 phút sau thời gian máy chủ KidsGuard."
+    },
+    {
+      "order": 5,
+      "action": "Format Date",
+      "input": "Current Date",
+      "format": "Custom: yyyy-MM-dd",
+      "title_vi": "Định dạng ngày theo múi giờ hồ sơ trẻ",
+      "output_variable": "TodayDate",
+      "notes_vi": "Ví dụ 2026-12-21, gắn vào trường snapshots[].date."
+    },
+    {
+      "order": 6,
+      "action": "Text",
+      "title_vi": "Tạo nội dung JSON theo mẫu payload_template",
+      "output_variable": "UsagePayloadJson",
+      "notes_vi": "Thay biến ReportedAtISO, Battery Level, System Version và TodayDate; giữ đúng tên trường của server/src/schemas/usage.js."
+    },
+    {
+      "order": 7,
+      "action": "Get Contents of URL",
+      "method": "POST",
+      "url": "https://kidsguard.example.com/api/usage",
+      "headers": {
+        "Authorization": "Bearer <AGENT_TOKEN>",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "request_body_type": "File",
+      "request_body": "UsagePayloadJson",
+      "title_vi": "Gửi POST /api/usage lên KidsGuard",
+      "notes_vi": "Kiểm tra phản hồi HTTP 200 với các trường accepted, ignored_stale, alerts_created."
+    }
+  ],
+  "personal_automation": {
+    "trigger": "Time of Day",
+    "schedule_time": "21:00",
+    "repeat": "Daily",
+    "run_mode": "Run Immediately",
+    "notify_when_run": false,
+    "shortcut_name": "KidsGuard Sync",
+    "steps_vi": [
+      "Mở ứng dụng Shortcuts (Phím tắt) trên iPhone/iPad -> chuyển sang tab Automation (Tự động hóa).",
+      "Nhấn \"+\" -> chọn \"Create Personal Automation\" (Tạo tự động hóa cá nhân).",
+      "Chọn \"Time of Day\" (Thời gian trong ngày) -> đặt 21:00 và lặp lại Daily (Hằng ngày).",
+      "Chọn \"Run Immediately\" (Chạy ngay lập tức) và tắt \"Notify When Run\" (Thông báo khi chạy).",
+      "Chọn phím tắt \"KidsGuard Sync\" vừa tạo ở trên -> nhấn Done (Xong)."
+    ]
+  },
+  "payload_template": {
+    "reported_at": "<Current Date formatted as yyyy-MM-dd'T'HH:mm:ss'Z' in UTC>",
+    "battery_level": "<Battery Level (integer 0-100)>",
+    "is_charging": false,
+    "os_version": "iOS <System Version>",
+    "agent_version": "ios-shortcut/1.0.0",
+    "snapshots": [
+      {
+        "date": "<Current Date formatted as yyyy-MM-dd>",
+        "package_name": "com.google.ios.youtube",
+        "app_name": "YouTube",
+        "foreground_seconds": 1800,
+        "launch_count": 4
+      },
+      {
+        "date": "<Current Date formatted as yyyy-MM-dd>",
+        "package_name": "com.apple.mobilesafari",
+        "app_name": "Safari",
+        "foreground_seconds": 900,
+        "launch_count": 3
+      }
+    ]
+  },
+  "sample_payload": {
+    "reported_at": "2026-12-21T14:00:00Z",
+    "battery_level": 78,
+    "is_charging": false,
+    "os_version": "iOS 18.2",
+    "agent_version": "ios-shortcut/1.0.0",
+    "snapshots": [
+      {
+        "date": "2026-12-21",
+        "package_name": "com.google.ios.youtube",
+        "app_name": "YouTube",
+        "foreground_seconds": 1800,
+        "launch_count": 4
+      },
+      {
+        "date": "2026-12-21",
+        "package_name": "com.apple.mobilesafari",
+        "app_name": "Safari",
+        "foreground_seconds": 900,
+        "launch_count": 3
+      },
+      {
+        "date": "2026-12-21",
+        "package_name": "com.duolingo.DuolingoMobile",
+        "app_name": "Duolingo",
+        "foreground_seconds": 1200,
+        "launch_count": 2
+      }
+    ]
+  },
+  "constraints": {
+    "reported_at": "Chuỗi ISO-8601 bắt buộc, trong khoảng [now - 30 ngày, now + 5 phút], tối đa 64 ký tự.",
+    "battery_level": "Số nguyên 0..100 hoặc null.",
+    "is_charging": "Giá trị boolean (true/false) hoặc null.",
+    "os_version": "Chuỗi tối đa 60 ký tự hoặc null.",
+    "agent_version": "Chuỗi tối đa 40 ký tự hoặc null.",
+    "snapshots": "Mảng 0..500 phần tử; không chấp nhận trường lạ (additionalProperties: false).",
+    "snapshot_date": "Định dạng YYYY-MM-DD trong khoảng [2000-01-01, hôm nay theo múi giờ trẻ + 1 ngày].",
+    "foreground_seconds": "Số nguyên 0..86400 giây.",
+    "launch_count": "Số nguyên 0..100000 (mặc định 0)."
+  }
+}

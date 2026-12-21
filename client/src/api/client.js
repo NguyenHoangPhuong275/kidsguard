@@ -32,6 +32,7 @@ const API_FIELD_LABELS = {
   birth_year: 'Năm sinh',
   timezone: 'Múi giờ',
   primary_source: 'Nguồn dữ liệu mặc định',
+  primary_source_locked: 'Khóa nguồn tự động',
   name: 'Tên hiển thị',
   target_package: 'Mã gói ứng dụng',
   type: 'Loại quy tắc',
@@ -43,6 +44,15 @@ const API_FIELD_LABELS = {
   'config.end': 'Giờ kết thúc',
   'config.days_of_week': 'Ngày áp dụng',
   'config.days': 'Ngày áp dụng',
+  'config.chat_id': 'Mã phòng chat',
+  'config.url': 'Địa chỉ nhận thông báo',
+  'config.profile_id': 'Mã hồ sơ NextDNS',
+  'config.base_url': 'Địa chỉ AdGuard Home',
+  'config.username': 'Tên đăng nhập',
+  'config.client_filter': 'Bộ lọc thiết bị',
+  secret: 'Khóa kết nối',
+  enabled: 'Trạng thái kích hoạt',
+  days: 'Số ngày đồng bộ',
   child_id: 'Hồ sơ trẻ',
   code: 'Mã ghép nối',
   device_name: 'Tên thiết bị',
@@ -267,4 +277,22 @@ export const api = {
       method: 'POST',
       body: childId ? { childId: String(childId) } : {},
     }),
+
+  listConnectors: ({ type, childId, signal } = {}) =>
+    apiRequest(`/api/connectors${buildQuery({ type, childId })}`, { signal }),
+  createConnector: (data) =>
+    apiRequest('/api/connectors', { method: 'POST', body: data }),
+  updateConnector: (id, data) =>
+    apiRequest(`/api/connectors/${encodeId(id)}`, { method: 'PATCH', body: data }),
+  deleteConnector: (id) =>
+    apiRequest(`/api/connectors/${encodeId(id)}`, { method: 'DELETE' }),
+  testConnector: (id) =>
+    apiRequest(`/api/connectors/${encodeId(id)}/test`, { method: 'POST', body: {} }),
+  syncConnector: (id, { days } = {}) =>
+    apiRequest(`/api/connectors/${encodeId(id)}/sync`, {
+      method: 'POST',
+      body: days !== undefined ? { days } : {},
+    }),
+  listConnectorDeliveries: (id, { signal } = {}) =>
+    apiRequest(`/api/connectors/${encodeId(id)}/deliveries`, { signal }),
 };

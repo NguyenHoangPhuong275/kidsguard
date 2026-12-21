@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hasNullByte } from './lib/validation.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_ENV_PATH = path.resolve(__dirname, '../../.env');
@@ -9,6 +10,7 @@ const UNSIGNED_INT_RE = /^\d+$/;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const NAMED_PROXY_SUBNETS = new Set(['loopback', 'linklocal', 'uniquelocal']);
 const IPV4_MAPPED_PREFIX_GROUPS = [0, 0, 0, 0, 0, 0xffff, 0, 0];
+const EXAMPLE_SECRET_PLACEHOLDER = 'replace-with-at-least-32-random-bytes-hex-or-base64';
 
 export function parseEnvFile(filePath) {
   if (!fs.existsSync(filePath)) return {};
@@ -57,6 +59,9 @@ function parseIntInRange(name, value, defaultValue, min, max) {
 function parseHttpUrl(name, rawUrl, { requireHttps = false } = {}) {
   if (!rawUrl || !rawUrl.trim()) {
     throw new Error(`${name} is required`);
+  }
+  if (hasNullByte(rawUrl)) {
+    throw new Error(`${name} must not contain NUL bytes`);
   }
   let url;
   try {
@@ -251,11 +256,42 @@ export function loadConfig(envInput, options = {}) {
   if (!databaseUrl) {
     throw new Error('DATABASE_URL is required');
   }
+  if (hasNullByte(databaseUrl)) {
+    throw new Error('DATABASE_URL must not contain NUL bytes');
+  }
 
   const csrfSecret = (env.CSRF_SECRET || '').trim();
-  if (Buffer.byteLength(csrfSecret, 'utf8') < 32) {
+  if (hasNullByte(csrfSecret) || Buffer.byteLength(csrfSecret, 'utf8') < 32) {
     throw new Error('CSRF_SECRET is required and must be at least 32 bytes');
   }
+  if (isProduction && csrfSecret === EXAMPLE_SECRET_PLACEHOLDER) {
+    throw new Error('CSRF_SECRET must not use the .env.example placeholder in production');
+  }
+
+  const rawConnectorKey = (env.CONNECTOR_ENCRYPTION_KEY || '').trim();
+  if (rawConnectorKey) {
+    if (hasNullByte(rawConnectorKey) || Buffer.byteLength(rawConnectorKey, 'utf8') < 32) {
+      throw new Error('CONNECTOR_ENCRYPTION_KEY must be at least 32 bytes when set');
+    }
+    if (isProduction && rawConnectorKey === EXAMPLE_SECRET_PLACEHOLDER) {
+      throw new Error(
+        'CONNECTOR_ENCRYPTION_KEY must not use the .env.example placeholder in production'
+      );
+    }
+  }
+  const connectorEncryptionKey = rawConnectorKey || csrfSecret;
+  const allowPrivateConnectors = parseBool(
+    'ALLOW_PRIVATE_CONNECTORS',
+    env.ALLOW_PRIVATE_CONNECTORS,
+    false
+  );
+  const connectorSyncIntervalMinutes = parseIntInRange(
+    'CONNECTOR_SYNC_INTERVAL_MINUTES',
+    env.CONNECTOR_SYNC_INTERVAL_MINUTES,
+    60,
+    5,
+    1440
+  );
 
   const sessionTtlDays = parseIntInRange('SESSION_TTL_DAYS', env.SESSION_TTL_DAYS, 7, 1, 90);
   const retentionUsageDays = parseIntInRange(
@@ -277,6 +313,9 @@ export function loadConfig(envInput, options = {}) {
     databaseUrl,
     ...google,
     csrfSecret,
+    connectorEncryptionKey,
+    allowPrivateConnectors,
+    connectorSyncIntervalMinutes,
     sessionTtlDays,
     retentionUsageDays,
     demoMode,

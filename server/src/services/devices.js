@@ -5,13 +5,14 @@ import { generateRandomToken, sha256Hex } from '../lib/crypto.js';
 import { normalizeIds, requireOwnedChild } from '../lib/db-helpers.js';
 import { AppError } from '../lib/errors.js';
 import { hasNullByte } from '../lib/validation.js';
+import { REAL_DEVICE_PLATFORMS } from '../schemas/devices.js';
 
 export const PAIRING_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const PAIRING_CODE_LENGTH = 8;
 export const PAIRING_CODE_TTL_SECONDS = 600;
+export const ALLOWED_PAIR_PLATFORMS = new Set(REAL_DEVICE_PLATFORMS);
 
 const PAIRING_CODE_CLEAN_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
-const ALLOWED_PAIR_PLATFORMS = new Set(['android', 'ios', 'web']);
 const BEARER_HEADER_RE = /^Bearer\s+([^\s]+)$/i;
 
 const DEVICE_PUBLIC_COLUMNS = `id, child_id, name, platform, os_version, agent_version,
@@ -384,8 +385,9 @@ export function createAgentAuthGuard({ db }) {
        WHERE d.agent_token_hash = $1
          AND d.status = 'active'
          AND d.is_demo = false
+         AND d.platform <> 'mock'
          AND c.is_demo = false
-         AND c.status = 'active'`,
+         AND c.status IN ('active', 'paused')`,
       [tokenHash]
     );
 
@@ -396,6 +398,10 @@ export function createAgentAuthGuard({ db }) {
         'INVALID_AGENT_TOKEN',
         'Token thiết bị không hợp lệ hoặc đã bị thu hồi.'
       );
+    }
+
+    if (row.child_status === 'paused') {
+      throw new AppError(403, 'CHILD_PAUSED', 'Hồ sơ trẻ đang tạm dừng theo dõi.');
     }
 
     request.agentDevice = {

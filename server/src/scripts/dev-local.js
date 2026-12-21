@@ -106,10 +106,14 @@ async function ensureDatabaseExists(pg, dbName) {
   }
 }
 
+function hasProcessExited(proc) {
+  return !proc || proc.exitCode !== null || proc.signalCode !== null;
+}
+
 async function stopPostgresCleanly(pg, pgDataDir) {
   const proc = pg?.process;
   if (!proc) return;
-  if (proc.exitCode !== null || proc.signalCode !== null) {
+  if (hasProcessExited(proc)) {
     pg.process = undefined;
     return;
   }
@@ -118,15 +122,22 @@ async function stopPostgresCleanly(pg, pgDataDir) {
   const pgCtlPath = proc.spawnfile ? path.join(path.dirname(proc.spawnfile), pgCtlName) : null;
 
   if (pgCtlPath && fs.existsSync(pgCtlPath)) {
-    const exited = new Promise((resolve) => proc.once('exit', () => resolve(true)));
-    let ctlFailed = false;
+    const exited = new Promise((resolve) => {
+      if (hasProcessExited(proc)) {
+        resolve(true);
+        return;
+      }
+      proc.once('exit', () => resolve(true));
+    });
+
     const ctl = spawn(pgCtlPath, ['stop', '-D', pgDataDir, '-m', 'fast', '-w', '-t', '5'], {
       stdio: 'ignore',
+      windowsHide: true,
     });
-    const ctlErrored = new Promise((resolve) => {
-      ctl.once('error', () => {
-        ctlFailed = true;
-        resolve(false);
+    const ctlFailed = new Promise((resolve) => {
+      ctl.once('error', () => resolve(false));
+      ctl.once('exit', (code) => {
+        if (code !== 0) resolve(false);
       });
     });
     ctl.unref();
@@ -134,7 +145,7 @@ async function stopPostgresCleanly(pg, pgDataDir) {
     let timeoutId;
     const didExit = await Promise.race([
       exited,
-      ctlErrored,
+      ctlFailed,
       new Promise((resolve) => {
         timeoutId = setTimeout(() => resolve(false), PG_STOP_TIMEOUT_MS);
         timeoutId.unref?.();
@@ -142,13 +153,33 @@ async function stopPostgresCleanly(pg, pgDataDir) {
     ]);
     clearTimeout(timeoutId);
 
-    if (didExit && !ctlFailed) {
+    if (didExit || hasProcessExited(proc)) {
       pg.process = undefined;
       return;
     }
   }
 
-  await pg.stop();
+  // Re-check right before pg.stop(): embedded-postgres waits on process 'exit' and hangs if already exited
+  if (hasProcessExited(pg.process)) {
+    pg.process = undefined;
+    return;
+  }
+
+  let fallbackTimer;
+  try {
+    await Promise.race([
+      pg.stop(),
+      new Promise((resolve) => {
+        fallbackTimer = setTimeout(resolve, PG_STOP_TIMEOUT_MS);
+        fallbackTimer.unref?.();
+      }),
+    ]);
+  } finally {
+    clearTimeout(fallbackTimer);
+    if (hasProcessExited(pg.process)) {
+      pg.process = undefined;
+    }
+  }
 }
 
 function writeJson(res, statusCode, payload, extraHeaders = {}) {
@@ -433,8 +464,12 @@ async function configureLocalOAuth(mergedEnv) {
 }
 
 async function stopChildProcess(proc, timeoutMs = 3_000) {
-  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+  if (hasProcessExited(proc)) return;
   const exited = new Promise((resolve) => {
+    if (hasProcessExited(proc)) {
+      resolve();
+      return;
+    }
     proc.once('exit', resolve);
     proc.once('error', resolve);
   });
@@ -452,9 +487,18 @@ async function stopChildProcess(proc, timeoutMs = 3_000) {
     }),
   ]);
   clearTimeout(timer);
-  if (timedOut && proc.exitCode === null && proc.signalCode === null) {
+  if (timedOut && !hasProcessExited(proc)) {
     try {
-      proc.kill('SIGKILL');
+      if (process.platform === 'win32' && proc.pid) {
+        const killer = spawn('taskkill', ['/pid', String(proc.pid), '/t', '/f'], {
+          stdio: 'ignore',
+          windowsHide: true,
+        });
+        killer.once('error', () => {});
+        killer.unref();
+      } else {
+        proc.kill('SIGKILL');
+      }
     } catch {}
     await Promise.race([
       exited,
@@ -519,12 +563,15 @@ async function main() {
     return shutdownPromise;
   };
 
-  process.on('SIGINT', () => {
+  const onSignal = () => {
     void shutdown(0);
-  });
-  process.on('SIGTERM', () => {
-    void shutdown(0);
-  });
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+  process.on('SIGHUP', onSignal);
+  if (process.platform === 'win32') {
+    process.on('SIGBREAK', onSignal);
+  }
 
   try {
     const pg = await startEmbeddedDatabase(cluster, resources);
@@ -562,24 +609,26 @@ async function main() {
     }
 
     const appOrigin = (mergedEnv.APP_ORIGIN || 'http://localhost:5173').trim();
-    const config = loadConfig(
-      {
-        ...mergedEnv,
-        NODE_ENV: 'development',
-        PORT: String(mergedEnv.PORT || '3000'),
-        APP_ORIGIN: appOrigin,
-        TRUST_PROXY: 'false',
-        DATABASE_URL: databaseUrl,
-        GOOGLE_CLIENT_ID: oauth.googleClientId,
-        GOOGLE_CLIENT_SECRET: oauth.googleClientSecret,
-        GOOGLE_REDIRECT_URI: (
-          mergedEnv.GOOGLE_REDIRECT_URI || `${appOrigin}/api/auth/google/callback`
-        ).trim(),
-        CSRF_SECRET: cluster.csrfSecret,
-        DEMO_MODE: mergedEnv.DEMO_MODE ?? 'true',
-      },
-      { loadDotEnv: false }
-    );
+    const listenHost = (mergedEnv.LOCAL_DEV_HOST || mergedEnv.HOST || '127.0.0.1').trim() || '127.0.0.1';
+    const rawConnectorKey = (mergedEnv.CONNECTOR_ENCRYPTION_KEY || '').trim();
+    const configEnv = {
+      ...mergedEnv,
+      NODE_ENV: 'development',
+      PORT: String(mergedEnv.PORT || '3000'),
+      APP_ORIGIN: appOrigin,
+      TRUST_PROXY: 'false',
+      DATABASE_URL: databaseUrl,
+      GOOGLE_CLIENT_ID: oauth.googleClientId,
+      GOOGLE_CLIENT_SECRET: oauth.googleClientSecret,
+      GOOGLE_REDIRECT_URI: (
+        mergedEnv.GOOGLE_REDIRECT_URI || `${appOrigin}/api/auth/google/callback`
+      ).trim(),
+      CSRF_SECRET: cluster.csrfSecret,
+      CONNECTOR_ENCRYPTION_KEY: rawConnectorKey || cluster.csrfSecret,
+      ALLOW_PRIVATE_CONNECTORS: mergedEnv.ALLOW_PRIVATE_CONNECTORS ?? 'false',
+      DEMO_MODE: mergedEnv.DEMO_MODE ?? 'true',
+    };
+    const config = loadConfig(configEnv, { loadDotEnv: false });
 
     const googleOAuth = resources.oidcEmulator
       ? createGoogleOAuthClient(config, {
@@ -595,7 +644,7 @@ async function main() {
       return;
     }
 
-    await resources.app.listen({ port: config.port, host: '127.0.0.1' });
+    await resources.app.listen({ port: config.port, host: listenHost });
     if (shuttingDown) {
       await shutdownPromise;
       return;
@@ -604,7 +653,10 @@ async function main() {
     console.log(
       `[local-dev] Embedded PostgreSQL 16 ready at 127.0.0.1:${cluster.pgPort}/${DB_NAME} (data: ${cluster.pgDataDir})`
     );
-    console.log(`[local-dev] Fastify API listening at http://127.0.0.1:${config.port}`);
+    console.log(`[local-dev] Fastify API listening at http://${listenHost}:${config.port}`);
+    if (config.allowPrivateConnectors) {
+      console.log('[local-dev] Connectors: ALLOW_PRIVATE_CONNECTORS=true (LAN self-hosted targets enabled)');
+    }
     if (resources.oidcEmulator) {
       console.log(
         `[local-dev] OAuth mode: local loopback RS256 OIDC emulator (${resources.oidcEmulator.baseUrl}) — set GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in .env to use real Google OAuth`
